@@ -532,6 +532,8 @@ const App = (() => {
     const futureCount = id
       ? lessons.filter(x => x.studentId === l.studentId && x.date >= todayStr() && !x.done).length
       : 0;
+    // כמה שיעורים עתידיים באים אחרי זה — לבחירה "שיעור זה וכל הבאים"
+    const followCount = id ? followingLessons(l).length : 0;
     openModal(`
       <div class="modal-title-block">
         <span class="modal-title-icon">${icon("calendar")}</span>
@@ -550,7 +552,7 @@ const App = (() => {
       </div>
       <div class="row">
         <div><label for="f-date">תאריך</label><input id="f-date" type="date" value="${l.date}" onchange="App.renderFreeSlots()"></div>
-        <div><label for="f-time">שעה</label><input id="f-time" type="time" value="${l.time}"></div>
+        <div><label for="f-time">שעה</label><select id="f-time">${timeOptions(l.time)}</select></div>
       </div>
       <div id="freeSlots" class="free-slots"></div>
       <label for="f-topic">נושא / הערות (לא חובה)</label>
@@ -588,7 +590,16 @@ const App = (() => {
             </div>
           </div>
         ` : ""}
-      </div></div>
+      </div>
+      ${followCount ? `
+        <input type="hidden" id="f-scope" value="one">
+        <label>החלת השינויים על</label>
+        <div class="seg-toggle">
+          <button type="button" class="seg-btn active" data-scope="one" aria-pressed="true" onclick="App.setEditScope('one')">שיעור זה בלבד</button>
+          <button type="button" class="seg-btn" data-scope="future" aria-pressed="false" onclick="App.setEditScope('future')">זה וכל הבאים (${followCount})</button>
+        </div>
+      ` : ""}
+      </div>
       <div class="modal-actions">
       <button class="btn btn-primary btn-block" onclick="App.saveLesson('${id || ""}')">${icon("check")} ${id ? "שמירת שינויים" : "קביעת שיעור"}</button>
       ${id && studentById(l.studentId) && (studentById(l.studentId).studentPhone || studentById(l.studentId).phone)
@@ -610,6 +621,39 @@ const App = (() => {
     renderFreeSlots();
   }
 
+  // שעות ברבעי שעה — select נפתח באייפון כגלגלת, בניגוד ל-input type=time שמתעלם מ-step.
+  // שעה קיימת שלא על רבע שעה (נתונים ישנים) נוספת לרשימה כדי לא לאבד אותה.
+  const QUARTER_TIMES = Array.from({ length: 96 }, (_, i) =>
+    `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
+  function timeOptions(value) {
+    const list = value && !QUARTER_TIMES.includes(value) ? [...QUARTER_TIMES, value].sort() : QUARTER_TIMES;
+    return list.map(t => `<option value="${t}"${t === value ? " selected" : ""}>${t}</option>`).join("");
+  }
+  function setTimeSelect(el, value) {
+    if (!el || !value) return;
+    if (![...el.options].some(o => o.value === value)) el.innerHTML = timeOptions(value);
+    el.value = value;
+  }
+
+  // שיעורים עתידיים של אותו תלמיד שמגיעים אחרי השיעור הזה (לא כולל אותו ולא שיעורים שהתקיימו)
+  function followingLessons(l) {
+    const from = l.date > todayStr() ? l.date : todayStr();
+    return lessons.filter(x => x.id !== l.id && x.studentId === l.studentId && !x.done && x.date >= from);
+  }
+  function setEditScope(scope) {
+    document.getElementById("f-scope").value = scope;
+    document.querySelectorAll("[data-scope]").forEach(b => {
+      const active = b.dataset.scope === scope;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", String(active));
+    });
+  }
+  function shiftDate(date, days) {
+    const d = new Date(date + "T00:00");
+    d.setDate(d.getDate() + days);
+    return ymd(d);
+  }
+
   // מועדים פנויים ביום הנבחר — לחיצה ממלאת את השעה. חוסך תיאום ידני מול הורה.
   function renderFreeSlots() {
     const box = document.getElementById("freeSlots");
@@ -624,8 +668,7 @@ const App = (() => {
       : "";
   }
   function pickFreeSlot(t, btn) {
-    const e = document.getElementById("f-time");
-    if (e) e.value = t;
+    setTimeSelect(document.getElementById("f-time"), t);
     document.querySelectorAll("#freeSlots .quick-date").forEach(b => b.classList.remove("sel"));
     if (btn) btn.classList.add("sel");
   }
@@ -685,7 +728,7 @@ const App = (() => {
     if (!last) return;
     const set = (elId, val) => { const e = document.getElementById(elId); if (e && val != null && val !== "") e.value = val; };
     // שעה שנבחרה בלחיצה על היומן נשמרת — רק כשלא נבחרה, ממלאים לפי השיעור האחרון
-    if (!lessonTimePinned) set("f-time", last.time);
+    if (!lessonTimePinned) setTimeSelect(document.getElementById("f-time"), last.time);
     set("f-duration", last.duration);
     if (typeof last.price === "number") set("f-price", last.price);
     renderFreeSlots();
@@ -744,8 +787,29 @@ const App = (() => {
         });
       }
     }
+    // עריכת "זה וכל הבאים": רק השדות ששונו עוברים לשאר השיעורים; שינוי תאריך מזיז את כולם באותו מספר ימים
+    let bulk = [];
+    if (id && document.getElementById("f-scope")?.value === "future") {
+      const orig = lessons.find(x => x.id === id);
+      const dayShift = Math.round((new Date(data.date + "T00:00") - new Date(orig.date + "T00:00")) / 86400000);
+      const patch = {};
+      for (const k of ["studentId", "time", "duration", "price", "topic"]) if (data[k] !== orig[k]) patch[k] = data[k];
+      bulk = followingLessons(orig).map(x => ({
+        lesson: x,
+        next: { ...patch, ...(dayShift ? { date: shiftDate(x.date, dayShift) } : {}) }
+      }));
+    }
     // התרעה על חפיפה ביומן לפני שמירה — המורה מחליטה אם לקבוע בכל זאת
-    const conflicts = findConflicts(lessons, { dates, time: data.time, duration: data.duration, excludeId: id });
+    let conflicts;
+    if (bulk.length) {
+      const moving = new Set([id, ...bulk.map(b => b.lesson.id)]);
+      const others = lessons.filter(x => !moving.has(x.id));
+      const checks = [{ date: data.date, time: data.time, duration: data.duration },
+        ...bulk.map(({ lesson, next }) => ({ ...lesson, ...next }))];
+      conflicts = checks.flatMap(c => findConflicts(others, { dates: [c.date], time: c.time, duration: c.duration }));
+    } else {
+      conflicts = findConflicts(lessons, { dates, time: data.time, duration: data.duration, excludeId: id });
+    }
     if (conflicts.length) {
       const first = conflicts[0];
       const who = studentById(first.studentId)?.name || "שיעור אחר";
@@ -759,7 +823,8 @@ const App = (() => {
     let successMessage = "";
     if (id) {
       Object.assign(lessons.find(x => x.id === id), data);
-      successMessage = "השיעור עודכן";
+      bulk.forEach(({ lesson, next }) => Object.assign(lesson, next));
+      successMessage = bulk.length ? `עודכנו ${bulk.length + 1} שיעורים` : "השיעור עודכן";
     } else if (repeatInfo) {
       const seriesId = uid();
       for (const date of dates) {
@@ -2880,7 +2945,7 @@ const App = (() => {
         </div>
         <div class="setting-row">
           <div><label class="setting-label" for="set-time">שעת התחלה</label></div>
-          <input id="set-time" type="time" value="${settings.defaultTime}" onblur="App.updateSetting('defaultTime', this.value)">
+          <select id="set-time" onchange="App.updateSetting('defaultTime', this.value)">${timeOptions(settings.defaultTime)}</select>
         </div>
         <div class="setting-row">
           <div><label class="setting-label" for="set-duration">משך (דקות)</label></div>
@@ -3718,7 +3783,7 @@ const App = (() => {
     openLessonForm, saveLesson, deleteLesson, deleteSeriesFuture, deleteStudentFuture, toggleDone,
     confirmLesson, confirmAndRemind, confirmAndRepeat, skipLesson,
     setLessonDate, togglePast, renderStudentPicker, pickStudent, quickAddStudent, toggleAdvanced,
-    toggleRepeat, setRecurMode, setRecurInterval, renderFreeSlots, pickFreeSlot, scheduleForStudent, togglePaid,
+    toggleRepeat, setRecurMode, setRecurInterval, setEditScope, renderFreeSlots, pickFreeSlot, scheduleForStudent, togglePaid,
     calShift, selectCalDay, calToday, setHomeCalMode, quickAddLesson, showMoreLessons, miniShift, openHub,
     setMoneyTab, togglePaymentBox, sendWhatsApp, openWhatsAppChat, sendReceipt, sendLessonReminder, sendAllViaShortcut, setWaAuto, copyWaAutoUrl, installAutoShortcut, testAutoShortcut, repeatLastLesson, markAllPaid, postponeLesson,
     exportData, importData, exportCalendar,
