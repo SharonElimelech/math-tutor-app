@@ -290,31 +290,47 @@ const App = (() => {
   }
 
   // ========== תלמידים ==========
-  function openStudentForm(id) {
+  // focus: "schedule" פותח ישר את כרטיס השיעורים הקבועים (מהפרופיל)
+  function openStudentForm(id, focus) {
     const s = id ? studentById(id) : { name: "", parentName: "", phone: "", studentPhone: "", price: settings.defaultPrice };
+    const hasParent = !!(s.parentName || s.phone);
     openModal(`
       <div class="modal-title-block">
-        <div><h3 id="modalTitle">${id ? "עריכת תלמיד" : "תלמיד חדש"}</h3><p>${id ? "פרטי קשר ותעריף" : "שם וטלפון אחד מספיקים כדי להתחיל"}</p></div>
+        ${id ? `<span class="student-avatar profile-avatar" aria-hidden="true">${escapeHtml(initials(s.name))}</span>` : `<span class="modal-title-icon">${icon("plus")}</span>`}
+        <div><h3 id="modalTitle">${id ? escapeHtml(s.name) : "תלמיד חדש"}</h3><p>${id ? "פרטים, תעריף ושיעורים קבועים" : "שם ומחיר מספיקים כדי להתחיל"}</p></div>
       </div>
-      <div class="form-section">
-        <label for="f-name">שם התלמיד</label>
-        <input id="f-name" value="${escapeHtml(s.name)}" placeholder="לדוגמה: דנה כהן" autocomplete="name" required>
-        <div id="err-name" class="field-error" style="display:none">צריך שם תלמיד</div>
-        <label for="f-student-phone">טלפון התלמיד</label>
-        <input id="f-student-phone" type="tel" inputmode="tel" value="${escapeHtml(s.studentPhone || "")}" placeholder="05X-XXXXXXX">
-        <p class="field-hint">לתזכורות שיעור בוואטסאפ. אם השדה ריק, התזכורת תגיע להורה.</p>
-        <div class="form-group-title">הורה <small>לתזכורות תשלום</small></div>
-        <div class="row">
-          <div><label for="f-parent">שם</label><input id="f-parent" value="${escapeHtml(s.parentName)}" placeholder="לדוגמה: רונית"></div>
-          <div><label for="f-phone">טלפון</label><input id="f-phone" type="tel" inputmode="tel" value="${escapeHtml(s.phone)}" placeholder="05X-XXXXXXX" autocomplete="tel"></div>
-        </div>
-        <label for="f-price">מחיר לשיעור</label>
-        <div class="input-suffix"><input id="f-price" type="number" inputmode="numeric" min="0" value="${escapeHtml(s.price)}" placeholder="120"><span aria-hidden="true">${escapeHtml(settings.currency)}</span></div>
+      <div class="form-section student-form">
+        <fieldset class="form-card">
+          <legend>פרטי התלמיד</legend>
+          <label for="f-name">שם <span class="required-note">חובה</span></label>
+          <input id="f-name" value="${escapeHtml(s.name)}" placeholder="לדוגמה: דנה כהן" autocomplete="off" autocapitalize="words" enterkeyhint="next" aria-describedby="err-name" required>
+          <div id="err-name" class="field-error" role="alert" hidden>צריך לכתוב שם תלמיד</div>
+          <div class="row">
+            <div>
+              <label for="f-student-phone">טלפון התלמיד</label>
+              <input id="f-student-phone" type="tel" inputmode="tel" value="${escapeHtml(s.studentPhone || "")}" placeholder="05X-XXXXXXX" aria-describedby="err-student-phone">
+            </div>
+            <div>
+              <label for="f-price">מחיר לשיעור</label>
+              <div class="input-suffix"><input id="f-price" type="number" inputmode="numeric" min="0" value="${escapeHtml(s.price)}" placeholder="${escapeHtml(settings.defaultPrice)}"><span aria-hidden="true">${escapeHtml(settings.currency)}</span></div>
+            </div>
+          </div>
+          <div id="err-student-phone" class="field-error" role="alert" hidden>מספר הטלפון קצר מדי</div>
+          <p class="field-hint">טלפון התלמיד משמש לתזכורות שיעור. בלי טלפון, התזכורת תגיע להורה.</p>
+        </fieldset>
+        <details class="form-card form-disclosure"${hasParent ? " open" : ""}>
+          <summary><span>הורה</span><small>${hasParent ? contactLine(s) : "לתזכורות תשלום · לא חובה"}</small>${icon("chevron", "ic disclosure-chev")}</summary>
+          <div class="row">
+            <div><label for="f-parent">שם ההורה</label><input id="f-parent" value="${escapeHtml(s.parentName)}" placeholder="לדוגמה: רונית"></div>
+            <div><label for="f-phone">טלפון ההורה</label><input id="f-phone" type="tel" inputmode="tel" value="${escapeHtml(s.phone)}" placeholder="05X-XXXXXXX" aria-describedby="err-phone"></div>
+          </div>
+          <div id="err-phone" class="field-error" role="alert" hidden>מספר הטלפון קצר מדי</div>
+        </details>
+        ${id ? `<section class="form-card" id="scheduleCard" aria-labelledby="scheduleTitle">${studentScheduleHtml(id)}</section>` : ""}
       </div>
       <div class="modal-actions">
         ${id
-          ? `<button class="btn btn-primary btn-block" onclick="App.saveStudent('${id}')">${icon("check")} שמירה</button>
-             <button class="btn btn-light btn-block" onclick="App.scheduleForStudent('${id}')">${icon("calendar")} קביעת שיעור</button>`
+          ? `<button class="btn btn-primary btn-block" onclick="App.saveStudent('${id}')">${icon("check")} שמירת פרטים</button>`
           : `<button class="btn btn-primary btn-block" onclick="App.saveStudent('', true)">${icon("calendar")} הוספה וקביעת שיעור</button>
              <button class="btn btn-light btn-block" onclick="App.saveStudent('')">הוספה בלבד</button>`}
       </div>
@@ -323,6 +339,117 @@ const App = (() => {
         <div class="danger-zone"><div><strong>מחיקת תלמיד</strong><span>כולל כל השיעורים והיסטוריית התשלומים</span></div><button class="btn btn-danger" onclick="App.deleteStudent('${id}')">מחיקה</button></div>
       ` : ""}
     `);
+    if (focus === "schedule") {
+      setTimeout(() => document.getElementById("scheduleCard")?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
+    }
+  }
+
+  // ----- שיעורים קבועים: קבוצות של שיעורים עתידיים לפי יום בשבוע + שעה -----
+  let scheduleSlots = []; // נבנה מחדש בכל ציור של הכרטיס; onclick מפנה לאינדקס
+  const DAY_LETTERS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+  function studentSlots(id) {
+    const today = todayStr();
+    const groups = new Map();
+    lessonIndex.forStudent(id).filter(l => l.date >= today && !l.done).forEach(l => {
+      const dow = new Date(l.date + "T00:00").getDay();
+      const key = `${dow}|${l.time || ""}`;
+      if (!groups.has(key)) groups.set(key, { studentId: id, dow, time: l.time || "", duration: l.duration ?? settings.defaultDuration, ids: [], first: l.date });
+      groups.get(key).ids.push(l.id);
+    });
+    return [...groups.values()].sort((a, b) => a.dow - b.dow || (a.time < b.time ? -1 : 1));
+  }
+  function studentScheduleHtml(id) {
+    scheduleSlots = studentSlots(id);
+    const head = `<div class="card-head"><h4 id="scheduleTitle">שיעורים קבועים</h4><small>שינוי יום, שעה או משך לכל השיעורים הבאים</small></div>`;
+    if (!scheduleSlots.length) {
+      return `${head}<div class="slot-empty"><span>אין שיעורים קרובים</span><button type="button" class="btn btn-light" onclick="App.scheduleForStudent('${id}')">${icon("calendar")} קביעת שיעור</button></div>`;
+    }
+    return head + scheduleSlots.map((slot, k) => `
+      <div class="slot" id="slot-${k}">
+        <div class="slot-row">
+          <span class="slot-day" aria-hidden="true">${DAY_LETTERS[slot.dow]}</span>
+          <span class="slot-main">
+            <strong>יום ${WEEKDAYS[slot.dow]} · ${fmtTime(slot.time)}</strong>
+            <span>${slot.duration} דק׳ · ${slot.ids.length === 1 ? "שיעור אחד" : `${slot.ids.length} שיעורים`} · הבא ${slot.first.slice(8)}.${slot.first.slice(5, 7)}</span>
+          </span>
+          <button type="button" class="btn btn-light slot-edit-btn" aria-expanded="false" aria-controls="slot-editor-${k}" onclick="App.toggleSlotEditor(${k})">${icon("edit", "ic-sub")} שינוי</button>
+        </div>
+        <div class="slot-editor" id="slot-editor-${k}" hidden>
+          <input type="hidden" id="slot-dow-${k}" value="${slot.dow}">
+          <label>יום בשבוע</label>
+          <div class="day-picker" role="group" aria-label="יום בשבוע">
+            ${WEEKDAYS.map((d, i) => `<button type="button" class="day-btn${i === slot.dow ? " active" : ""}" aria-pressed="${i === slot.dow}" aria-label="יום ${d}" onclick="App.pickSlotDay(${k}, ${i})">${DAY_LETTERS[i]}</button>`).join("")}
+          </div>
+          <div class="row">
+            <div><label for="slot-time-${k}">שעה</label><select id="slot-time-${k}">${timeOptions(slot.time)}</select></div>
+            <div><label for="slot-dur-${k}">משך (דקות)</label><input id="slot-dur-${k}" type="number" inputmode="numeric" min="0" step="15" value="${slot.duration}"></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-block" onclick="App.applySlotEdit(${k})">${icon("check")} עדכון ${slot.ids.length === 1 ? "השיעור" : `כל ${slot.ids.length} השיעורים`}</button>
+        </div>
+      </div>`).join("");
+  }
+  function toggleSlotEditor(k) {
+    const ed = document.getElementById(`slot-editor-${k}`);
+    if (!ed) return;
+    const open = ed.hidden;
+    ed.hidden = !open;
+    document.querySelector(`#slot-${k} .slot-edit-btn`)?.setAttribute("aria-expanded", String(open));
+    document.getElementById(`slot-${k}`)?.classList.toggle("open", open);
+  }
+  function pickSlotDay(k, dow) {
+    document.getElementById(`slot-dow-${k}`).value = dow;
+    document.querySelectorAll(`#slot-editor-${k} .day-btn`).forEach((b, i) => {
+      b.classList.toggle("active", i === dow);
+      b.setAttribute("aria-pressed", String(i === dow));
+    });
+  }
+  async function applySlotEdit(k) {
+    const slot = scheduleSlots[k];
+    if (!slot) return;
+    const dow = Number(document.getElementById(`slot-dow-${k}`).value);
+    const time = document.getElementById(`slot-time-${k}`).value;
+    const durRaw = document.getElementById(`slot-dur-${k}`).value.trim();
+    const duration = durRaw === "" ? slot.duration : Math.max(0, parseInt(durRaw) || 0);
+    const affected = lessons.filter(l => slot.ids.includes(l.id));
+    // מעבר יום בתוך אותו שבוע (א׳–ש׳); אם זה מקדים את השיעור הראשון לעבר — שבוע קדימה
+    let shift = dow - slot.dow;
+    if (shift && affected.some(l => shiftDate(l.date, shift) < todayStr())) shift += 7;
+    const changes = affected.map(l => {
+      const next = {};
+      if (shift) next.date = shiftDate(l.date, shift);
+      if (time !== slot.time) next.time = time;
+      if (duration !== slot.duration) next.duration = duration;
+      return { lesson: l, next };
+    });
+    if (!changes.some(c => Object.keys(c.next).length)) { toggleSlotEditor(k); return; }
+    const moving = new Set(slot.ids);
+    const others = lessons.filter(l => !moving.has(l.id));
+    const conflicts = changes.flatMap(({ lesson, next }) => {
+      const r = { ...lesson, ...next };
+      return findConflicts(others, { dates: [r.date], time: r.time, duration: r.duration });
+    });
+    if (conflicts.length) {
+      const first = conflicts[0];
+      const who = studentById(first.studentId)?.name || "שיעור אחר";
+      const more = conflicts.length > 1 ? ` ועוד ${conflicts.length - 1}` : "";
+      if (!await askConfirmation(`חופף לשיעור של ${who} ${dayLabelPlain(first.date)} בשעה ${first.time}${more}. לעדכן בכל זאת?`, "עדכון בכל זאת")) return;
+    }
+    const before = changes.map(({ lesson }) => ({ lesson, prev: { date: lesson.date, time: lesson.time, duration: lesson.duration } }));
+    changes.forEach(({ lesson, next }) => Object.assign(lesson, next));
+    if (!save()) { before.forEach(({ lesson, prev }) => Object.assign(lesson, prev)); render(); return; }
+    render();
+    refreshScheduleCard(slot.studentId);
+    toast(changes.length === 1 ? "השיעור עודכן" : `עודכנו ${changes.length} שיעורים`, "ok", {
+      label: "ביטול",
+      run: () => {
+        before.forEach(({ lesson, prev }) => Object.assign(lesson, prev));
+        save(); render(); refreshScheduleCard(slot.studentId);
+      }
+    });
+  }
+  function refreshScheduleCard(id) {
+    const card = document.getElementById("scheduleCard");
+    if (card) card.innerHTML = studentScheduleHtml(id);
   }
 
   // שורת סיכום מהירה בכרטיס תלמיד: שיעורים קרובים + חוב פתוח
@@ -408,6 +535,7 @@ const App = (() => {
       </div>
       <div class="profile-more-actions">
         ${owed > 0 && payPhone(s) ? `<button type="button" class="list-action is-due" onclick="App.sendWhatsApp('${id}')">${icon("whatsapp")}<span>תזכורת תשלום בוואטסאפ</span><b>${cur(owed)}</b></button>` : ""}
+        ${upcoming.length ? `<button type="button" class="list-action" onclick="App.openStudentForm('${id}', 'schedule')">${icon("calendar")}<span>שינוי יום ושעה לשיעורים הקבועים</span></button>` : ""}
         ${all.length ? `<button type="button" class="list-action" onclick="App.repeatLastLesson('${id}')">${icon("repeat")}<span>עוד שיעור כמו הקודם</span></button>` : ""}
         ${payPhone(s) ? `<button type="button" class="list-action" onclick="App.sendReceipt('${id}')">${icon("note")}<span>סיכום חודשי ${payToStudent(s) ? "לתלמיד" : "להורה"}</span></button>` : ""}
       </div>
@@ -432,16 +560,26 @@ const App = (() => {
 
   function saveStudent(id, andSchedule) {
     const name = document.getElementById("f-name").value.trim();
-    if (!name) {
-      document.getElementById("err-name").style.display = "block";
-      return;
-    }
     const phone = document.getElementById("f-phone").value.trim();
     const studentPhone = document.getElementById("f-student-phone").value.trim();
-    for (const p of [phone, studentPhone]) {
-      if (p && !/[0-9]{6,}/.test(p.replace(/[^0-9]/g, ""))) {
-        toast("מספר טלפון לא תקין", "err"); return;
-      }
+    const badPhone = p => p && p.replace(/[^0-9]/g, "").length < 6;
+    // שגיאה ליד השדה עצמו + פוקוס לשדה הראשון שצריך תיקון
+    const checks = [
+      ["f-name", "err-name", !name],
+      ["f-student-phone", "err-student-phone", badPhone(studentPhone)],
+      ["f-phone", "err-phone", badPhone(phone)]
+    ];
+    let firstBad = null;
+    for (const [field, err, bad] of checks) {
+      document.getElementById(err).hidden = !bad;
+      document.getElementById(field).setAttribute("aria-invalid", String(!!bad));
+      if (bad && !firstBad) firstBad = field;
+    }
+    if (firstBad) {
+      const el = document.getElementById(firstBad);
+      el.closest("details")?.setAttribute("open", "");
+      el.focus();
+      return;
     }
     const data = {
       name,
@@ -3783,7 +3921,7 @@ const App = (() => {
     openLessonForm, saveLesson, deleteLesson, deleteSeriesFuture, deleteStudentFuture, toggleDone,
     confirmLesson, confirmAndRemind, confirmAndRepeat, skipLesson,
     setLessonDate, togglePast, renderStudentPicker, pickStudent, quickAddStudent, toggleAdvanced,
-    toggleRepeat, setRecurMode, setRecurInterval, setEditScope, renderFreeSlots, pickFreeSlot, scheduleForStudent, togglePaid,
+    toggleRepeat, setRecurMode, setRecurInterval, setEditScope, toggleSlotEditor, pickSlotDay, applySlotEdit, renderFreeSlots, pickFreeSlot, scheduleForStudent, togglePaid,
     calShift, selectCalDay, calToday, setHomeCalMode, quickAddLesson, showMoreLessons, miniShift, openHub,
     setMoneyTab, togglePaymentBox, sendWhatsApp, openWhatsAppChat, sendReceipt, sendLessonReminder, sendAllViaShortcut, setWaAuto, copyWaAutoUrl, installAutoShortcut, testAutoShortcut, repeatLastLesson, markAllPaid, postponeLesson,
     exportData, importData, exportCalendar,

@@ -2534,3 +2534,69 @@ body.auth-open { overflow: hidden; }
 .auth-facebook { margin-top: 8px; }
 .auth-demo { margin-top: 14px; }
 .demo-nudge > .ic { color: var(--link, currentColor); }
+
+/* ===== טופס תלמיד: כרטיסים מקובצים, הורה מתקפל, שיעורים קבועים ===== */
+.student-form { display: grid; gap: 12px; }
+.form-card {
+  margin: 0; padding: 14px 14px 4px; min-width: 0;
+  border: 1px solid var(--border); border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.form-card > legend {
+  float: inline-start; width: 100%; margin: 0 0 10px; padding: 0;
+  font-weight: 700; font-size: var(--fs-base); color: var(--text);
+}
+.form-card > legend + * { clear: both; }
+.form-card .row { gap: 10px; }
+.form-card .row > div { min-width: 0; }
+.form-card input[aria-invalid="true"] { border-color: var(--red); }
+.form-card .field-error { margin: -8px 0 12px; }
+
+.form-disclosure { padding-bottom: 0; }
+.form-disclosure > summary {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  margin: -14px -14px 0; padding: 12px 14px;
+  list-style: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  border-radius: var(--r-lg);
+}
+.form-disclosure > summary::-webkit-details-marker { display: none; }
+.form-disclosure > summary > span { font-weight: 700; font-size: var(--fs-base); }
+.form-disclosure > summary > small { flex: 1; min-width: 0; color: var(--faint); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-disclosure > summary:active { background: var(--active); }
+.form-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.disclosure-chev { width: 18px; height: 18px; color: var(--faint); transition: transform .2s var(--ease-out); }
+.form-disclosure[open] > summary { margin-bottom: 8px; }
+.form-disclosure[open] .disclosure-chev { transform: rotate(180deg); }
+.form-disclosure[open] { padding-bottom: 4px; }
+
+.card-head { margin-bottom: 10px; }
+.card-head h4 { margin: 0; font-size: var(--fs-base); font-weight: 700; }
+.card-head small { display: block; margin-top: 2px; color: var(--faint); font-size: .78rem; }
+
+.slot { border-top: 1px solid var(--border); padding: 10px 0; }
+.card-head + .slot { border-top: 0; padding-top: 0; }
+.slot-row { display: flex; align-items: center; gap: 10px; }
+.slot-day {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px;
+  border-radius: var(--r-md); background: var(--ev-next); color: var(--ev-next-ink);
+  font-weight: 700; font-size: 1rem;
+}
+.slot-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.slot-main strong { font-size: .95rem; font-variant-numeric: tabular-nums; }
+.slot-main span { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.slot-edit-btn { flex: none; min-height: 44px; padding-inline: 14px; }
+.slot.open .slot-edit-btn { background: var(--selected-strong); }
+.slot-editor { margin-top: 10px; padding: 12px; border-radius: var(--r-md); background: var(--bg-soft); }
+.slot-editor .btn { margin-top: 2px; }
+.slot-empty { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 10px; color: var(--muted); font-size: .85rem; }
+
+.day-picker { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.day-btn {
+  min-height: 44px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--surface); color: var(--text); font: 600 .95rem var(--font); cursor: pointer;
+  transition: background-color .15s var(--ease-out), color .15s var(--ease-out);
+}
+.day-btn:active { background: var(--active); }
+.day-btn.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.day-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .day-btn, .disclosure-chev { transition: none; } }
