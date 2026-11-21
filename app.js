@@ -14,7 +14,7 @@ import {
   todayString as todayStr,
   ymd
 } from "./src/calendar.js";
-import { buildLessonIndex, debtAgeWeeks, findConflicts, findFreeSlots, summarizeMonth } from "./src/selectors.js";
+import { buildLessonIndex, debtAgeWeeks, findConflicts, findFreeSlots, slotKey, summarizeMonth } from "./src/selectors.js";
 import { AppStorage } from "./src/storage.js";
 import {
   createLessonsCalendar,
@@ -214,7 +214,9 @@ const App = (() => {
   // ----- מודאל -----
   let modalReturnFocus = null;
   const modalSiblings = () => document.querySelectorAll("body > header, body > main, body > nav");
+  let modalCloseGuard = null; // () => true כשיש שינויים שלא נשמרו בחלון הפתוח
   function openModal(html) {
+    modalCloseGuard = null;
     modalReturnFocus = document.activeElement;
     document.getElementById("modalBody").innerHTML = html;
     document.getElementById("modal").classList.remove("hidden");
@@ -236,10 +238,26 @@ const App = (() => {
   function modalOpen() {
     return !document.getElementById("modal").classList.contains("hidden");
   }
-  function askConfirmation(message, confirmLabel = "אישור") {
+  // סגירה ביוזמת המשתמש (X, רקע, Esc): אם יש שינויים שלא נשמרו — שואלים קודם
+  async function requestCloseModal() {
+    if (modalCloseGuard && modalCloseGuard() &&
+      !await askConfirmation("יש שינויים שלא נשמרו. לצאת בלי לשמור?", "יציאה בלי שמירה")) return;
+    closeModal();
+  }
+  const askConfirmation = (message, confirmLabel = "אישור") =>
+    askChoice(message, { confirm: confirmLabel }).then(v => v === "confirm");
+  // דיאלוג בחירה: מחזיר "confirm" | "alt" | "cancel". alt = כפתור שלישי (למשל "רק השיעור הזה")
+  function askChoice(message, { confirm = "אישור", alt = "", title = "אישור פעולה", tone = "danger" } = {}) {
     const dialog = document.getElementById("confirmDialog");
     document.getElementById("confirmMessage").textContent = message;
-    dialog.querySelector(".confirm-submit").textContent = confirmLabel;
+    document.getElementById("confirmTitle").textContent = title;
+    const submit = dialog.querySelector(".confirm-submit");
+    submit.textContent = confirm;
+    submit.className = `btn btn-${tone} confirm-submit`;
+    const altBtn = dialog.querySelector(".confirm-alt");
+    altBtn.textContent = alt;
+    altBtn.hidden = !alt;
+    dialog.querySelector(".confirm-actions").classList.toggle("three", !!alt);
     dialog.returnValue = "cancel";
     dialog.showModal();
     // לא מסתמכים על אירוע close בלבד — יש סביבות שבהן הוא לא נורה (הדיאלוג נסגר
@@ -247,7 +265,7 @@ const App = (() => {
     return new Promise(resolve => {
       const form = dialog.querySelector("form");
       let settled = false;
-      const finish = confirmed => {
+      const finish = choice => {
         if (settled) return;
         settled = true;
         form.removeEventListener("submit", onSubmit);
@@ -255,12 +273,13 @@ const App = (() => {
         dialog.removeEventListener("close", onClose);
         dialog.removeEventListener("keydown", onKey);
         if (dialog.open) dialog.close();
-        resolve(confirmed);
+        resolve(choice);
       };
-      const onSubmit = e => { e.preventDefault(); finish(e.submitter?.value === "confirm"); };
-      const onCancel = () => finish(false);
-      const onClose = () => finish(dialog.returnValue === "confirm");
-      const onKey = e => { if (e.key === "Escape") finish(false); };
+      const pick = v => (v === "confirm" || v === "alt" ? v : "cancel");
+      const onSubmit = e => { e.preventDefault(); finish(pick(e.submitter?.value)); };
+      const onCancel = () => finish("cancel");
+      const onClose = () => finish(pick(dialog.returnValue));
+      const onKey = e => { if (e.key === "Escape") finish("cancel"); };
       form.addEventListener("submit", onSubmit);
       dialog.addEventListener("cancel", onCancel);
       dialog.addEventListener("close", onClose);
@@ -270,10 +289,10 @@ const App = (() => {
   // סגירה בלחיצה על הרקע, ב-Esc, ושמירה ב-Enter
   function initModalControls() {
     const modal = document.getElementById("modal");
-    modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
+    modal.addEventListener("click", e => { if (e.target === modal) requestCloseModal(); });
     document.addEventListener("keydown", e => {
-      if (!modalOpen()) return;
-      if (e.key === "Escape") { closeModal(); return; }
+      if (!modalOpen() || document.getElementById("confirmDialog").open) return;
+      if (e.key === "Escape") { requestCloseModal(); return; }
       if (e.key === "Tab") {
         const focusable = [...modal.querySelectorAll("button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex='-1'])")]
           .filter(element => element.offsetParent !== null);
@@ -283,7 +302,7 @@ const App = (() => {
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
       if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") {
-        const primary = document.querySelector("#modalBody .btn-green");
+        const primary = document.querySelector("#modalBody .modal-actions .btn-primary");
         if (primary) { e.preventDefault(); primary.click(); }
       }
     });
@@ -330,7 +349,7 @@ const App = (() => {
       </div>
       <div class="modal-actions">
         ${id
-          ? `<button class="btn btn-primary btn-block" onclick="App.saveStudent('${id}')">${icon("check")} שמירת פרטים</button>`
+          ? `<button id="studentSaveBtn" class="btn btn-primary btn-block" onclick="App.saveStudent('${id}')">${icon("check")} שמירה</button>`
           : `<button class="btn btn-primary btn-block" onclick="App.saveStudent('', true)">${icon("calendar")} הוספה וקביעת שיעור</button>
              <button class="btn btn-light btn-block" onclick="App.saveStudent('')">הוספה בלבד</button>`}
       </div>
@@ -339,10 +358,15 @@ const App = (() => {
         <div class="danger-zone"><div><strong>מחיקת תלמיד</strong><span>כולל כל השיעורים והיסטוריית התשלומים</span></div><button class="btn btn-danger" onclick="App.deleteStudent('${id}')">מחיקה</button></div>
       ` : ""}
     `);
+    // סגירה (X / רקע / Esc) עם שינויים שלא נשמרו — שואלים במקום לזרוק בשקט
+    const fieldsAtOpen = studentFieldValues();
+    modalCloseGuard = () => studentFieldValues() !== fieldsAtOpen || pendingSlotChanges().length > 0;
     if (focus === "schedule") {
       setTimeout(() => document.getElementById("scheduleCard")?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
     }
   }
+  const studentFieldValues = () => ["f-name", "f-student-phone", "f-price", "f-parent", "f-phone"]
+    .map(f => document.getElementById(f)?.value ?? "").join("|");
 
   // ----- שיעורים קבועים: קבוצות של שיעורים עתידיים לפי יום בשבוע + שעה -----
   let scheduleSlots = []; // נבנה מחדש בכל ציור של הכרטיס; onclick מפנה לאינדקס
@@ -352,8 +376,8 @@ const App = (() => {
     const groups = new Map();
     lessonIndex.forStudent(id).filter(l => l.date >= today && !l.done).forEach(l => {
       const dow = new Date(l.date + "T00:00").getDay();
-      const key = `${dow}|${l.time || ""}`;
-      if (!groups.has(key)) groups.set(key, { studentId: id, dow, time: l.time || "", duration: l.duration ?? settings.defaultDuration, ids: [], first: l.date });
+      const key = slotKey(l);
+      if (!groups.has(key)) groups.set(key, { studentId: id, dow, time: l.time || "", duration: l.duration ?? settings.defaultDuration, ids: [], first: l.date, biweekly: Number(l.intervalDays) === 14 });
       groups.get(key).ids.push(l.id);
     });
     return [...groups.values()].sort((a, b) => a.dow - b.dow || (a.time < b.time ? -1 : 1));
@@ -370,7 +394,7 @@ const App = (() => {
           <span class="slot-day" aria-hidden="true">${DAY_LETTERS[slot.dow]}</span>
           <span class="slot-main">
             <strong>יום ${WEEKDAYS[slot.dow]} · ${fmtTime(slot.time)}</strong>
-            <span>${slot.duration} דק׳ · ${slot.ids.length === 1 ? "שיעור אחד" : `${slot.ids.length} שיעורים`} · הבא ${slot.first.slice(8)}.${slot.first.slice(5, 7)}</span>
+            <span>${slot.duration} דק׳ · ${slot.ids.length > 4 ? (slot.biweekly ? "כל שבועיים" : "כל שבוע") : slot.ids.length === 1 ? "שיעור אחד" : `${slot.ids.length} שיעורים`} · הבא ${slot.first.slice(8)}.${slot.first.slice(5, 7)}</span>
           </span>
           <button type="button" class="btn btn-light slot-edit-btn" aria-expanded="false" aria-controls="slot-editor-${k}" onclick="App.toggleSlotEditor(${k})">${icon("edit", "ic-sub")} שינוי</button>
         </div>
@@ -381,20 +405,30 @@ const App = (() => {
             ${WEEKDAYS.map((d, i) => `<button type="button" class="day-btn${i === slot.dow ? " active" : ""}" aria-pressed="${i === slot.dow}" aria-label="יום ${d}" onclick="App.pickSlotDay(${k}, ${i})">${DAY_LETTERS[i]}</button>`).join("")}
           </div>
           <div class="row">
-            <div><label for="slot-time-${k}">שעה</label><select id="slot-time-${k}">${timeOptions(slot.time)}</select></div>
-            <div><label for="slot-dur-${k}">משך (דקות)</label><input id="slot-dur-${k}" type="number" inputmode="numeric" min="0" step="15" value="${slot.duration}"></div>
+            <div><label for="slot-time-${k}">שעה</label><select id="slot-time-${k}" onchange="App.updateStudentSaveLabel()">${timeOptions(slot.time)}</select></div>
+            <div><label for="slot-dur-${k}">משך (דקות)</label><input id="slot-dur-${k}" type="number" inputmode="numeric" min="0" step="15" value="${slot.duration}" oninput="App.updateStudentSaveLabel()"></div>
           </div>
-          <button type="button" class="btn btn-primary btn-block" onclick="App.applySlotEdit(${k})">${icon("check")} עדכון ${slot.ids.length === 1 ? "השיעור" : `כל ${slot.ids.length} השיעורים`}</button>
+          <p class="field-hint slot-hint">השינוי יחול על כל השיעורים הבאים בשעה הזו. שיעורים שכבר התקיימו לא ישתנו.</p>
         </div>
       </div>`).join("");
   }
+  // פתיחה = עריכה; סגירה = ביטול השינוי (מחזיר את הערכים המקוריים) — אין שמירה נסתרת בכפתור הזה
   function toggleSlotEditor(k) {
     const ed = document.getElementById(`slot-editor-${k}`);
-    if (!ed) return;
+    const slot = scheduleSlots[k];
+    if (!ed || !slot) return;
     const open = ed.hidden;
+    if (!open) {
+      pickSlotDay(k, slot.dow);
+      document.getElementById(`slot-time-${k}`).value = slot.time;
+      document.getElementById(`slot-dur-${k}`).value = slot.duration;
+    }
     ed.hidden = !open;
-    document.querySelector(`#slot-${k} .slot-edit-btn`)?.setAttribute("aria-expanded", String(open));
+    const btn = document.querySelector(`#slot-${k} .slot-edit-btn`);
+    btn.setAttribute("aria-expanded", String(open));
+    btn.innerHTML = open ? "ביטול שינוי" : `${icon("edit", "ic-sub")} שינוי`;
     document.getElementById(`slot-${k}`)?.classList.toggle("open", open);
+    updateStudentSaveLabel();
   }
   function pickSlotDay(k, dow) {
     document.getElementById(`slot-dow-${k}`).value = dow;
@@ -402,27 +436,42 @@ const App = (() => {
       b.classList.toggle("active", i === dow);
       b.setAttribute("aria-pressed", String(i === dow));
     });
+    updateStudentSaveLabel();
   }
-  async function applySlotEdit(k) {
-    const slot = scheduleSlots[k];
-    if (!slot) return;
-    const dow = Number(document.getElementById(`slot-dow-${k}`).value);
-    const time = document.getElementById(`slot-time-${k}`).value;
-    const durRaw = document.getElementById(`slot-dur-${k}`).value.trim();
-    const duration = durRaw === "" ? slot.duration : Math.max(0, parseInt(durRaw) || 0);
-    const affected = lessons.filter(l => slot.ids.includes(l.id));
-    // מעבר יום בתוך אותו שבוע (א׳–ש׳); אם זה מקדים את השיעור הראשון לעבר — שבוע קדימה
-    let shift = dow - slot.dow;
-    if (shift && affected.some(l => shiftDate(l.date, shift) < todayStr())) shift += 7;
-    const changes = affected.map(l => {
-      const next = {};
-      if (shift) next.date = shiftDate(l.date, shift);
-      if (time !== slot.time) next.time = time;
-      if (duration !== slot.duration) next.duration = duration;
-      return { lesson: l, next };
+  // כל השינויים שממתינים בעורכי השעות הפתוחים: [{ lesson, next }]
+  function pendingSlotChanges() {
+    return scheduleSlots.flatMap((slot, k) => {
+      const ed = document.getElementById(`slot-editor-${k}`);
+      if (!ed || ed.hidden) return [];
+      const dow = Number(document.getElementById(`slot-dow-${k}`).value);
+      const time = document.getElementById(`slot-time-${k}`).value;
+      const durRaw = document.getElementById(`slot-dur-${k}`).value.trim();
+      const duration = durRaw === "" ? slot.duration : Math.max(0, parseInt(durRaw) || 0);
+      const affected = lessons.filter(l => slot.ids.includes(l.id));
+      // מעבר יום בתוך אותו שבוע (א׳–ש׳); אם זה מקדים שיעור לעבר — שבוע קדימה
+      let shift = dow - slot.dow;
+      if (shift && affected.some(l => shiftDate(l.date, shift) < todayStr())) shift += 7;
+      return affected.map(l => {
+        const next = {};
+        if (shift) next.date = shiftDate(l.date, shift);
+        if (time !== slot.time) next.time = time;
+        if (duration !== Number(slot.duration)) next.duration = duration;
+        return { lesson: l, next };
+      }).filter(c => Object.keys(c.next).length);
     });
-    if (!changes.some(c => Object.keys(c.next).length)) { toggleSlotEditor(k); return; }
-    const moving = new Set(slot.ids);
+  }
+  // הכפתור הראשי אומר בדיוק מה יקרה — אין "נשמר" כשהשעות לא השתנו
+  function updateStudentSaveLabel() {
+    const btn = document.getElementById("studentSaveBtn");
+    if (!btn) return;
+    const n = pendingSlotChanges().length;
+    btn.innerHTML = `${icon("check")} ${n ? `שמירה ועדכון ${n === 1 ? "שיעור אחד" : `${n} שיעורים`}` : "שמירה"}`;
+  }
+  // שמירת השעות שבעורכים הפתוחים. מחזיר מספר שיעורים שעודכנו, או null אם המשתמש ביטל בגלל חפיפה.
+  async function commitSlotChanges(studentName) {
+    const changes = pendingSlotChanges();
+    if (!changes.length) return { count: 0 };
+    const moving = new Set(changes.map(c => c.lesson.id));
     const others = lessons.filter(l => !moving.has(l.id));
     const conflicts = changes.flatMap(({ lesson, next }) => {
       const r = { ...lesson, ...next };
@@ -432,24 +481,16 @@ const App = (() => {
       const first = conflicts[0];
       const who = studentById(first.studentId)?.name || "שיעור אחר";
       const more = conflicts.length > 1 ? ` ועוד ${conflicts.length - 1}` : "";
-      if (!await askConfirmation(`חופף לשיעור של ${who} ${dayLabelPlain(first.date)} בשעה ${first.time}${more}. לעדכן בכל זאת?`, "עדכון בכל זאת")) return;
+      if (!await askConfirmation(`השעה החדשה של ${studentName} חופפת לשיעור של ${who} ${dayLabelPlain(first.date)} בשעה ${first.time}${more}. לעדכן בכל זאת?`, "עדכון בכל זאת")) return null;
     }
     const before = changes.map(({ lesson }) => ({ lesson, prev: { date: lesson.date, time: lesson.time, duration: lesson.duration } }));
     changes.forEach(({ lesson, next }) => Object.assign(lesson, next));
-    if (!save()) { before.forEach(({ lesson, prev }) => Object.assign(lesson, prev)); render(); return; }
-    render();
-    refreshScheduleCard(slot.studentId);
-    toast(changes.length === 1 ? "השיעור עודכן" : `עודכנו ${changes.length} שיעורים`, "ok", {
-      label: "ביטול",
-      run: () => {
-        before.forEach(({ lesson, prev }) => Object.assign(lesson, prev));
-        save(); render(); refreshScheduleCard(slot.studentId);
-      }
-    });
-  }
-  function refreshScheduleCard(id) {
-    const card = document.getElementById("scheduleCard");
-    if (card) card.innerHTML = studentScheduleHtml(id);
+    const sample = changes[0].lesson;
+    return {
+      count: changes.length,
+      summary: `יום ${WEEKDAYS[new Date(sample.date + "T00:00").getDay()]} ${fmtTime(sample.time)}`,
+      undo: () => before.forEach(({ lesson, prev }) => Object.assign(lesson, prev))
+    };
   }
 
   // שורת סיכום מהירה בכרטיס תלמיד: שיעורים קרובים + חוב פתוח
@@ -558,7 +599,7 @@ const App = (() => {
     toast("ההערה נשמרה", "ok");
   }
 
-  function saveStudent(id, andSchedule) {
+  async function saveStudent(id, andSchedule) {
     const name = document.getElementById("f-name").value.trim();
     const phone = document.getElementById("f-phone").value.trim();
     const studentPhone = document.getElementById("f-student-phone").value.trim();
@@ -588,6 +629,9 @@ const App = (() => {
       studentPhone,
       price: Math.max(0, parseFloat(document.getElementById("f-price").value) || 0)
     };
+    // שינויי שעות מהכרטיס "שיעורים קבועים" נשמרים באותה לחיצה — אין כפתור שמירה שני
+    const slots = id ? await commitSlotChanges(name) : { count: 0 };
+    if (!slots) return; // ביטל בגלל חפיפה — החלון נשאר פתוח עם השינוי
     let newId = null;
     if (id) {
       Object.assign(studentById(id), data);
@@ -595,9 +639,16 @@ const App = (() => {
       newId = uid();
       students.push({ id: newId, ...data });
     }
-    if (!save()) { render(); return; }
+    if (!save()) { slots.undo?.(); render(); return; }
     render();
-    toast(id ? "התלמיד עודכן" : "התלמיד נוסף", "ok");
+    if (slots.count) {
+      toast(`נשמר · ${slots.count === 1 ? "שיעור אחד עבר" : `${slots.count} שיעורים עברו`} ל${slots.summary}`, "ok", {
+        label: "ביטול",
+        run: () => { slots.undo(); save(); render(); }
+      });
+    } else {
+      toast(id ? "פרטי התלמיד נשמרו" : "התלמיד נוסף", "ok");
+    }
     // ליד חדש → ישר לקביעת שיעור, בלי לחפש שוב את התלמיד. אחרת סוגרים.
     if (newId && andSchedule) openLessonForm(null, newId);
     else closeModal();
@@ -729,14 +780,7 @@ const App = (() => {
           </div>
         ` : ""}
       </div>
-      ${followCount ? `
-        <input type="hidden" id="f-scope" value="one">
-        <label>החלת השינויים על</label>
-        <div class="seg-toggle">
-          <button type="button" class="seg-btn active" data-scope="one" aria-pressed="true" onclick="App.setEditScope('one')">שיעור זה בלבד</button>
-          <button type="button" class="seg-btn" data-scope="future" aria-pressed="false" onclick="App.setEditScope('future')">זה וכל הבאים (${followCount})</button>
-        </div>
-      ` : ""}
+      ${followCount ? `<p class="field-hint">אם תשנו יום, שעה, משך או מחיר — נשאל בשמירה אם לשנות גם את ${followCount === 1 ? "השיעור הבא" : `${followCount} השיעורים הבאים`} באותו יום ושעה.</p>` : ""}
       </div>
       <div class="modal-actions">
       <button class="btn btn-primary btn-block" onclick="App.saveLesson('${id || ""}')">${icon("check")} ${id ? "שמירת שינויים" : "קביעת שיעור"}</button>
@@ -773,18 +817,12 @@ const App = (() => {
     el.value = value;
   }
 
-  // שיעורים עתידיים של אותו תלמיד שמגיעים אחרי השיעור הזה (לא כולל אותו ולא שיעורים שהתקיימו)
+  // השיעורים הקבועים הבאים של אותו תלמיד באותו "משבצת" (אותו יום בשבוע ואותה שעה) — כמו "האירועים הבאים" בסדרה ביומן.
+  // תלמיד עם שני שיעורים בשבוע (ג׳ וה׳): שינוי של יום ה׳ לא נוגע ביום ג׳.
   function followingLessons(l) {
     const from = l.date > todayStr() ? l.date : todayStr();
-    return lessons.filter(x => x.id !== l.id && x.studentId === l.studentId && !x.done && x.date >= from);
-  }
-  function setEditScope(scope) {
-    document.getElementById("f-scope").value = scope;
-    document.querySelectorAll("[data-scope]").forEach(b => {
-      const active = b.dataset.scope === scope;
-      b.classList.toggle("active", active);
-      b.setAttribute("aria-pressed", String(active));
-    });
+    const key = slotKey(l);
+    return lessons.filter(x => x.id !== l.id && x.studentId === l.studentId && !x.done && x.date >= from && slotKey(x) === key);
   }
   function shiftDate(date, days) {
     const d = new Date(date + "T00:00");
@@ -925,17 +963,28 @@ const App = (() => {
         });
       }
     }
-    // עריכת "זה וכל הבאים": רק השדות ששונו עוברים לשאר השיעורים; שינוי תאריך מזיז את כולם באותו מספר ימים
+    // כמו ביומן של האייפון: שינוי מועד/משך/מחיר לשיעור שיש אחריו שיעורים קבועים → שואלים בשמירה
+    // "רק השיעור הזה" או "גם כל הבאים". רק השדות ששונו עוברים; שינוי תאריך מזיז את כולם באותו מספר ימים.
     let bulk = [];
-    if (id && document.getElementById("f-scope")?.value === "future") {
+    if (id) {
       const orig = lessons.find(x => x.id === id);
       const dayShift = Math.round((new Date(data.date + "T00:00") - new Date(orig.date + "T00:00")) / 86400000);
       const patch = {};
-      for (const k of ["studentId", "time", "duration", "price", "topic"]) if (data[k] !== orig[k]) patch[k] = data[k];
-      bulk = followingLessons(orig).map(x => ({
-        lesson: x,
-        next: { ...patch, ...(dayShift ? { date: shiftDate(x.date, dayShift) } : {}) }
-      }));
+      for (const k of ["time", "duration", "price"]) if (data[k] !== orig[k]) patch[k] = data[k];
+      const following = followingLessons(orig);
+      if (following.length && (dayShift || Object.keys(patch).length)) {
+        const who = studentById(orig.studentId)?.name || "התלמיד";
+        const rest = following.length === 1 ? "השיעור הבא" : `${following.length} השיעורים הבאים`;
+        const choice = await askChoice(`לשנות רק את השיעור הזה, או גם את ${rest} של ${who} באותו יום ושעה?`, {
+          title: "שיעור קבוע", tone: "primary",
+          confirm: "השיעור הזה וכל הבאים", alt: "רק השיעור הזה"
+        });
+        if (choice === "cancel") return;
+        if (choice === "confirm") bulk = following.map(x => ({
+          lesson: x,
+          next: { ...patch, ...(dayShift ? { date: shiftDate(x.date, dayShift) } : {}) }
+        }));
+      }
     }
     // התרעה על חפיפה ביומן לפני שמירה — המורה מחליטה אם לקבוע בכל זאת
     let conflicts;
@@ -3921,7 +3970,7 @@ const App = (() => {
     openLessonForm, saveLesson, deleteLesson, deleteSeriesFuture, deleteStudentFuture, toggleDone,
     confirmLesson, confirmAndRemind, confirmAndRepeat, skipLesson,
     setLessonDate, togglePast, renderStudentPicker, pickStudent, quickAddStudent, toggleAdvanced,
-    toggleRepeat, setRecurMode, setRecurInterval, setEditScope, toggleSlotEditor, pickSlotDay, applySlotEdit, renderFreeSlots, pickFreeSlot, scheduleForStudent, togglePaid,
+    toggleRepeat, setRecurMode, setRecurInterval, toggleSlotEditor, pickSlotDay, updateStudentSaveLabel, requestCloseModal, renderFreeSlots, pickFreeSlot, scheduleForStudent, togglePaid,
     calShift, selectCalDay, calToday, setHomeCalMode, quickAddLesson, showMoreLessons, miniShift, openHub,
     setMoneyTab, togglePaymentBox, sendWhatsApp, openWhatsAppChat, sendReceipt, sendLessonReminder, sendAllViaShortcut, setWaAuto, copyWaAutoUrl, installAutoShortcut, testAutoShortcut, repeatLastLesson, markAllPaid, postponeLesson,
     exportData, importData, exportCalendar,

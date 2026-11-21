@@ -111,7 +111,7 @@
   <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-content">
       <div class="modal-grabber"></div>
-      <button class="modal-close" aria-label="סגירה" onclick="App.closeModal()">✕</button>
+      <button class="modal-close" aria-label="סגירה" onclick="App.requestCloseModal()">✕</button>
       <div id="modalBody"></div>
     </div>
   </div>
@@ -122,7 +122,8 @@
       <h2 id="confirmTitle">אישור פעולה</h2>
       <p id="confirmMessage"></p>
       <div class="confirm-actions">
-        <button class="btn btn-light" value="cancel">ביטול</button>
+        <button class="btn btn-light confirm-cancel" value="cancel">ביטול</button>
+        <button class="btn btn-light confirm-alt" value="alt" hidden></button>
         <button class="btn btn-danger confirm-submit" value="confirm">אישור</button>
       </div>
     </form>

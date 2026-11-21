@@ -2600,3 +2600,10 @@ body.auth-open { overflow: hidden; }
 .day-btn.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .day-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .day-btn, .disclosure-chev { transition: none; } }
+.slot-hint { margin: 2px 0 0; }
+
+/* דיאלוג בחירה עם שלוש אפשרויות (כמו "שמירה לאירוע זה / לכל הבאים" באייפון): אחת מתחת לשנייה, ראשית למעלה */
+.confirm-actions.three { grid-template-columns: 1fr; }
+.confirm-actions.three .confirm-submit { order: 1; }
+.confirm-actions.three .confirm-alt { order: 2; }
+.confirm-actions.three .confirm-cancel { order: 3; background: none; color: var(--muted); }

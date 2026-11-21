@@ -47,6 +47,9 @@ function append(map, key, value) {
   map.get(key).push(value);
 }
 
+// "משבצת" קבועה של שיעור: יום בשבוע + שעה. שיעורים באותה משבצת = אותה סדרה לעריכה משותפת.
+export const slotKey = lesson => `${new Date(lesson.date + "T00:00").getDay()}|${lesson.time || ""}`;
+
 // חפיפות ביומן: שיעור שטרם בוצע, באחד התאריכים המבוקשים, שטווח הדקות שלו נחתך עם המבוקש.
 export function findConflicts(lessons, { dates, time, duration, excludeId }) {
   if (!time) return [];

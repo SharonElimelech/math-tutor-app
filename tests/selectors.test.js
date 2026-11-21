@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildLessonIndex, debtAgeWeeks, findConflicts, findFreeSlots, summarizeMonth } from "../src/selectors.js";
+import { buildLessonIndex, debtAgeWeeks, findConflicts, findFreeSlots, slotKey, summarizeMonth } from "../src/selectors.js";
+
+// "כל הבאים" בעריכת שיעור = אותה משבצת בלבד: שינוי יום ה׳ לא ייגע ביום ג׳ של אותו תלמיד
+test("slotKey groups by weekday and time only", () => {
+  const thu = { date: "2026-11-26", time: "19:00" };
+  assert.equal(slotKey(thu), slotKey({ date: "2026-12-03", time: "19:00" })); // שבוע אחרי, אותה משבצת
+  assert.notEqual(slotKey(thu), slotKey({ date: "2026-11-24", time: "19:00" })); // יום ג׳
+  assert.notEqual(slotKey(thu), slotKey({ date: "2026-12-03", time: "18:00" })); // שעה אחרת
+});
 
 const students = [
   { id: "s1", name: "דנה" },
