@@ -188,8 +188,21 @@ test("index.html and the service worker precache the same app.js version and the
 test("a change is uploaded when the app is left, and a change made during a sync is not dropped", () => {
   const source = read("app.js");
   assert.match(source, /if \(document\.hidden\) \{ flushAccountSync\(\); return; \}/);
-  assert.match(source, /if \(syncBusy\) \{ syncAgain = true; return; \}/);
+  // מי שקורא באמצע סנכרון מחכה גם לסיבוב הנוסף: ההתנתקות מוחקת את המכשיר רק אחרי שהשינוי האחרון עלה
+  assert.match(source, /if \(syncRun\) \{ syncAgain = true; return syncRun; \}/);
   assert.match(source, /syncState\?\.ok !== false && Date\.now\(\) - lastPull < 15e3/);
+});
+
+test("the Meet field and card exist only for the owner, and signing out forgets that", () => {
+  const source = read("app.js");
+  assert.match(source, /\$\{isMeetOwner\(\) \? meetFieldHtml\(s\) : ""\}/);
+  assert.match(source, /\$\{isMeetOwner\(\) \? meetSettingsHtml\(\) : ""\}/);
+  assert.match(source, /for \(const k of \[SYNC_KEY, [^\]]*MEET_OWNER_KEY[^\]]*\]\)/);
+  assert.match(source, /p\.get\("meet"\)/);
+  assert.match(source, /\["f-meet", "err-meet", /);
+  // טלפון שהתנתק לא ממשיך לקבל התראות עם שמות של תלמידים
+  assert.match(source, /sub: null \}\)[\s\S]{0,80}await signOutUser\(\)/);
+  assert.match(read("service-worker.js"), /"src\/meet\.js"/);
 });
 
 test("WhatsApp opens in the same browsing context on phones", () => {

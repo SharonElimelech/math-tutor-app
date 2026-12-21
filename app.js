@@ -23,15 +23,16 @@ import {
   reminderSignature,
   upcomingReminderLessons
 } from "./src/reminders.js";
-import { enablePush, pushSupported, pushSubscribed, syncPush, sendClosedAppTest, plannedReminders, pageDueItems, shownSigs, markShown, pruneShown, PUSH_SERVER } from "./src/push.js";
+import { enablePush, pushSupported, pushSubscribed, clientId, currentSub, syncPush, sendClosedAppTest, plannedReminders, pageDueItems, shownSigs, markShown, pruneShown, PUSH_SERVER } from "./src/push.js";
 import { automationItems } from "./src/automation.js";
 import { newCode, validCode, formatCode, fingerprint, cloudSave, cloudLoad } from "./src/cloud.js";
 import { mergeSnapshots, sameSnapshot } from "./src/sync.js";
 import {
   onAuth, signInEmail, signUpEmail, resetPassword, signInGoogle, signInFacebook, signOutUser, deleteFirebaseUser,
-  getAccountData, putAccountData, getAccountWaKey, putAccountWaKey, deleteAccountData, authErrorText
+  getAccountData, putAccountData, getAccountWaKey, putAccountWaKey, getMeet, putMeetDevice, deleteAccountData, authErrorText
 } from "./src/account.js";
 import { whatsappLinks, normalizePhone, fillTemplate, shortcutRunUrl } from "./src/whatsapp.js";
+import { cleanMeetLink, meetLines, meetText } from "./src/meet.js";
 
 /* =========================================================
    "המורה שלי" – אפליקציה לניהול שיעורים פרטיים
@@ -192,6 +193,7 @@ const App = (() => {
         else b.removeAttribute("aria-current");
       });
       render(view);
+      if (view === "settings") refreshMeetStatus();
       updateChrome(view);
       window.scrollTo(0, 0);
       // Move focus to the new view's heading so screen readers announce the change.
@@ -336,6 +338,7 @@ const App = (() => {
           </div>
           <div id="err-student-phone" class="field-error" role="alert" hidden>מספר הטלפון קצר מדי</div>
           <p class="field-hint">טלפון התלמיד משמש לתזכורות שיעור. בלי טלפון, התזכורת תגיע להורה.</p>
+          ${isMeetOwner() ? meetFieldHtml(s) : ""}
         </fieldset>
         <details class="form-card form-disclosure"${hasParent ? " open" : ""}>
           <summary><span>הורה</span><small>${hasParent ? contactLine(s) : "לתזכורות תשלום · לא חובה"}</small>${icon("chevron", "ic disclosure-chev")}</summary>
@@ -358,6 +361,7 @@ const App = (() => {
         <div class="danger-zone"><div><strong>מחיקת תלמיד</strong><span>כולל כל השיעורים והיסטוריית התשלומים</span></div><button class="btn btn-danger" onclick="App.deleteStudent('${id}')">מחיקה</button></div>
       ` : ""}
     `);
+    noteMeetLink(id);
     // סגירה (X / רקע / Esc) עם שינויים שלא נשמרו — שואלים במקום לזרוק בשקט
     const fieldsAtOpen = studentFieldValues();
     modalCloseGuard = () => studentFieldValues() !== fieldsAtOpen || pendingSlotChanges().length > 0;
@@ -365,8 +369,25 @@ const App = (() => {
       setTimeout(() => document.getElementById("scheduleCard")?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
     }
   }
-  const studentFieldValues = () => ["f-name", "f-student-phone", "f-price", "f-parent", "f-phone"]
+  const studentFieldValues = () => ["f-name", "f-student-phone", "f-price", "f-meet", "f-parent", "f-phone"]
     .map(f => document.getElementById(f)?.value ?? "").join("|");
+
+  // תלמיד עם קישור = תלמיד אונליין. השדה מוצג רק לבעל החשבון (ראו "שיעורי אונליין")
+  function meetFieldHtml(s) {
+    return `<label for="f-meet">קישור Meet</label>
+          <input id="f-meet" type="url" inputmode="url" dir="ltr" autocomplete="off" value="${escapeHtml(s.meetLink || "")}" placeholder="https://meet.google.com/abc-defg-hij" aria-describedby="err-meet hint-meet note-meet" oninput="App.noteMeetLink('${s.id || ""}')">
+          <div id="err-meet" class="field-error" role="alert" hidden>צריך קישור מהצורה <span dir="ltr">https://meet.google.com/abc-defg-hij</span></div>
+          <p id="hint-meet" class="field-hint">תלמיד עם קישור מקבל אותו בוואטסאפ בשעת השיעור, והפגישה נפתחת במחשב.</p>
+          <p id="note-meet" class="field-hint" role="status" hidden></p>`;
+  }
+  // אותו קישור אצל שני תלמידים הוא לא שגיאה (אחים שלומדים יחד), אבל כדאי לדעת
+  function noteMeetLink(id) {
+    const field = document.getElementById("f-meet"), note = document.getElementById("note-meet");
+    if (!field) return;
+    const link = cleanMeetLink(field.value), other = link && students.find(s => s.id !== id && s.meetLink === link);
+    note.hidden = !other;
+    note.textContent = other ? `הקישור הזה כבר אצל ${other.name}. שניהם ייכנסו לאותה פגישה.` : "";
+  }
 
   // ----- שיעורים קבועים: קבוצות של שיעורים עתידיים לפי יום בשבוע + שעה -----
   let scheduleSlots = []; // נבנה מחדש בכל ציור של הכרטיס; onclick מפנה לאינדקס
@@ -604,10 +625,13 @@ const App = (() => {
     const phone = document.getElementById("f-phone").value.trim();
     const studentPhone = document.getElementById("f-student-phone").value.trim();
     const badPhone = p => p && p.replace(/[^0-9]/g, "").length < 6;
+    // השדה לא מוצג = הקישור השמור לא משתנה
+    const meetField = document.getElementById("f-meet"), meetLink = cleanMeetLink(meetField?.value);
     // שגיאה ליד השדה עצמו + פוקוס לשדה הראשון שצריך תיקון
     const checks = [
       ["f-name", "err-name", !name],
       ["f-student-phone", "err-student-phone", badPhone(studentPhone)],
+      ...(meetField ? [["f-meet", "err-meet", meetLink === null]] : []),
       ["f-phone", "err-phone", badPhone(phone)]
     ];
     let firstBad = null;
@@ -627,7 +651,8 @@ const App = (() => {
       parentName: document.getElementById("f-parent").value.trim(),
       phone,
       studentPhone,
-      price: Math.max(0, parseFloat(document.getElementById("f-price").value) || 0)
+      price: Math.max(0, parseFloat(document.getElementById("f-price").value) || 0),
+      ...(meetField && { meetLink })
     };
     // שינויי שעות מהכרטיס "שיעורים קבועים" נשמרים באותה לחיצה — אין כפתור שמירה שני
     const slots = id ? await commitSlotChanges(name) : { count: 0 };
@@ -2533,8 +2558,87 @@ const App = (() => {
   // להודעה המובנית, שיודעת יותר מתבנית: יחיד/רבים בחוב, ושורת נושא רק כשיש נושא.
   const MESSAGE_DEFAULTS = {
     payMessage: `היי {הורה},\nתזכורת קטנה לגבי התשלום על השיעורים של {תלמיד}. סה״כ לתשלום: {סכום}.`,
-    lessonMessage: `היי {שם},\nרק להזכיר — יש שיעור {יום} ב-{שעה}.\nאם משהו משתנה, רק לכתוב לי.`
+    lessonMessage: `היי {שם},\nרק להזכיר — יש שיעור {יום} ב-{שעה}.\nאם משהו משתנה, רק לכתוב לי.`,
+    meetMessage: `היי {שם}, אפשר להיכנס לשיעור: {קישור}`
   };
+
+  // ========== שיעורי אונליין (Google Meet) ==========
+  // המחשב של בעל החשבון פותח את הפגישה בשעת השיעור ושולח את הקישור לתלמיד. השרת מזהה את החשבון;
+  // אצל כל השאר השדה והכרטיס לא קיימים.
+  const MEET_OWNER_KEY = "mt_meet_owner";
+  let meetStatus = null; // התשובה האחרונה של השרת, ומתי הגיעה: { seen, last, failed, phones, at }
+  const isMeetOwner = () => lsGet(MEET_OWNER_KEY) === "1";
+  async function loadMeetStatus() {
+    const uid = user?.uid;
+    if (!uid) return;
+    try {
+      const r = await getMeet();
+      if (user?.uid !== uid || ![200, 404].includes(r.status)) return; // תקלה לא משנה את מה שידוע
+      const status = r.status === 200 ? { ...r.json, at: Date.now() } : null;
+      meetStatus = status;
+      lsSet(MEET_OWNER_KEY, status ? "1" : "");
+      // הטלפון של בעל החשבון מקבל התראה כשקישור לא נשלח
+      const sub = status && isMobile() && await currentSub();
+      if (sub && (await putMeetDevice({ id: clientId(), sub: sub.toJSON() })).status === 200) status.phones ||= 1;
+    } catch (error) { console.warn("Meet status failed", error); }
+    if (activeViewName() === "settings") renderSettings();
+  }
+  const refreshMeetStatus = () => { if (isMeetOwner()) void loadMeetStatus(); };
+
+  async function setMeetAuto(on) {
+    settings.meetAuto = on;
+    if (!saveSettings()) { render(); return; }
+    render();
+    // מאשרים רק אחרי שהחשבון עודכן: המחשב עובד לפיו, וכיבוי שלא הגיע לשם עדיין ישלח
+    await syncAccount();
+    if (syncState?.ok) toast(on ? "שיעורי האונליין הופעלו" : "שיעורי האונליין כובו", "ok");
+    else toast("לא ניתן לעדכן את החשבון. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב.", "err");
+  }
+
+  function meetSettingsHtml() {
+    const on = settings.meetAuto === true;
+    const lines = [
+      ...(meetStatus ? meetLines(meetStatus, meetStatus.at) : []),
+      ...(students.some(s => s.meetLink) ? [] : [["warn", "לאף תלמיד אין עדיין קישור Meet. מוסיפים אותו בכרטיס התלמיד."]])
+    ];
+    const noPhone = meetStatus?.phones !== 0 ? "" : `<div class="meet-phone"><p class="push-status err">אף טלפון לא מקבל התראה כשקישור לא נשלח.</p>${isMobile()
+      ? `<button type="button" class="btn btn-light" onclick="App.enableNotifications()">${icon("bell")} הפעלת התראות</button>`
+      : `<p class="setting-sub">פותחים את האפליקציה בטלפון ומפעילים שם התראות.</p>`}</div>`;
+    const state = lines.map(([tone, text]) => `<p class="push-status ${tone}">${escapeHtml(text)}</p>`).join("") + noPhone;
+    return `<div class="settings-panel">
+      <div class="setting-row">
+        <div><label class="setting-label" for="set-meetauto">שיעורי אונליין</label><div class="setting-sub">בשעת השיעור הקישור נשלח לתלמיד והפגישה נפתחת במחשב</div></div>
+        <label class="setting-inline"><input type="checkbox" id="set-meetauto" ${on ? "checked" : ""} onchange="App.setMeetAuto(this.checked)"> ${on ? "פעיל" : "כבוי"}</label>
+      </div>
+      ${on && state ? `<div class="setting-row setting-row-wide meet-state">${state}</div>` : ""}
+      ${on ? `<div class="setting-row setting-row-wide">
+        <div><label class="setting-label" for="set-meetmsg">נוסח ההודעה</label><div class="setting-sub">אפשר לשלב: {שם} (מי שמקבל את ההודעה) {תלמיד} {הורה} {יום} {שעה} {נושא} {קישור}</div></div>
+        <textarea id="set-meetmsg" rows="3" maxlength="1000" onchange="App.updateSetting('meetMessage', this.value)">${escapeHtml(settings.meetMessage || MESSAGE_DEFAULTS.meetMessage)}</textarea>
+      </div>` : ""}
+    </div>`;
+  }
+
+  // הגעה מהתראה על קישור שלא נשלח: ההודעה מוכנה, ונשאר ללחוץ. השיעור אולי נכתב במכשיר אחר,
+  // לכן כשהוא לא נמצא כאן מחכים לסנכרון הראשון.
+  let meetToOpen = null;
+  function openMeetSend(key, synced = false) {
+    const lesson = lessons.find(l => reminderSignature(l) === key), student = lesson && studentById(lesson.studentId);
+    if (!lesson && !synced) { meetToOpen = key; return; }
+    meetToOpen = null;
+    if (!lesson) { toast(syncState?.ok ? "השיעור כבר לא ביומן" : "אין חיבור לחשבון, ולכן השיעור לא נמצא", "err"); return; }
+    if (!student.meetLink) { toast(`אין קישור Meet בכרטיס של ${student.name}`, "err"); return; }
+    openModal(`
+      <div class="modal-title-block">
+        <span class="modal-title-icon">${icon("send")}</span>
+        <div><h3 id="modalTitle">שליחת הקישור ל${escapeHtml(student.name)}</h3><p>${dayLabelPlain(lesson.date)} בשעה ${fmtTime(lesson.time)}</p></div>
+      </div>
+      <p class="message-preview">${escapeHtml(meetText(lesson, student, settings.meetMessage))}</p>
+      <div class="modal-actions"><button type="button" class="btn btn-wa btn-block" onclick="App.sendMeetLink('${lesson.id}')">${icon("whatsapp")} שליחה בוואטסאפ</button></div>`);
+  }
+  function sendMeetLink(lessonId) {
+    const lesson = lessons.find(l => l.id === lessonId), student = lesson && studentById(lesson.studentId);
+    if (student && waOpen(reminderPhone(student), meetText(lesson, student, settings.meetMessage))) closeModal();
+  }
 
   // ========== גיבוי ושחזור ==========
   function exportData() {
@@ -2751,7 +2855,7 @@ const App = (() => {
   // הנתונים נשמרים גם במכשיר — האפליקציה עובדת בלי רשת ומסתנכרנת כשיש.
   const SYNC_KEY = "mt_sync";           // { uid, version, base } — הגרסה והתוכן של הסנכרון האחרון
   const AUTH_SKIP_KEY = "mt_auth_skip"; // בחרו "המשך בלי חשבון"
-  let user = null, syncTimer = null, syncBusy = false, syncAgain = false, applyingRemote = false, syncState = null, lastPull = 0;
+  let user = null, syncTimer = null, syncRun = null, syncAgain = false, applyingRemote = false, syncState = null, lastPull = 0;
   const snap = () => ({ students: lastSavedState.students, lessons: lastSavedState.lessons, settings: lastSavedState.settings });
   const syncMeta = () => { const m = lsJson(SYNC_KEY); return m?.uid === user?.uid ? m : { version: 0, base: null }; };
   const setSyncMeta = (version, base) => lsSet(SYNC_KEY, JSON.stringify({ uid: user.uid, version, base }));
@@ -2779,10 +2883,18 @@ const App = (() => {
     } finally { applyingRemote = false; }
   }
 
-  async function syncAccount() {
-    if (!user) return;
-    if (syncBusy) { syncAgain = true; return; }
-    syncBusy = true;
+  // שינוי שנשמר באמצע סנכרון נכנס לסבב נוסף, ומי שקרא באמצע מחכה גם לו (מתג שמאשר, התנתקות שמוחקת)
+  function syncAccount() {
+    if (!user) return Promise.resolve();
+    if (syncRun) { syncAgain = true; return syncRun; }
+    syncRun = (async () => {
+      try { do { syncAgain = false; await syncOnce(); } while (syncAgain && user); }
+      finally { syncRun = null; }
+    })();
+    return syncRun;
+  }
+
+  async function syncOnce() {
     try {
       for (let round = 0; round < 3; round++) {
         const meta = syncMeta();
@@ -2808,10 +2920,7 @@ const App = (() => {
       console.warn("Account sync failed", error);
       syncState = { ok: false, at: Date.now() };
     } finally {
-      syncBusy = false;
       if (activeViewName() === "settings") renderSettings();
-      // נשמר שינוי באמצע הסנכרון: סיבוב נוסף, שלא יחכה לשמירה הבאה
-      if (syncAgain) { syncAgain = false; void syncAccount(); }
     }
   }
 
@@ -2938,7 +3047,8 @@ const App = (() => {
   function clearDeviceData() {
     students = []; lessons = []; settings = { ...DEFAULT_SETTINGS };
     persistSnapshot();
-    for (const k of [SYNC_KEY, WA_KEY_STORE, WA_SENT_KEY, CLOUD_CODE_KEY, CLOUD_STATE_KEY, CLOUD_SAVED_KEY, BEFORE_RESTORE_KEY]) {
+    meetStatus = null;
+    for (const k of [SYNC_KEY, WA_KEY_STORE, WA_SENT_KEY, CLOUD_CODE_KEY, CLOUD_STATE_KEY, CLOUD_SAVED_KEY, BEFORE_RESTORE_KEY, MEET_OWNER_KEY]) {
       try { localStorage.removeItem(k); } catch { /* לא קריטי */ }
     }
     applyTheme(); render();
@@ -2947,6 +3057,8 @@ const App = (() => {
     if (!await askConfirmation("הנתונים שמורים בחשבון. בהתנתקות הם יימחקו מהמכשיר הזה ויחזרו בהתחברות הבאה.", "התנתקות")) return;
     await syncAccount();
     if (!syncState?.ok && !await askConfirmation("השינויים האחרונים עוד לא נשמרו בחשבון (אין חיבור?). להתנתק בכל זאת?", "התנתקות בכל זאת")) return;
+    // ההתראות על קישור שלא נשלח כוללות שמות של תלמידים, ולכן הן נפסקות לפני ההתנתקות
+    if (isMeetOwner()) await putMeetDevice({ id: clientId(), sub: null }).catch(error => console.warn(error));
     await signOutUser();
     clearDeviceData();
   }
@@ -2999,7 +3111,8 @@ const App = (() => {
       if (u) {
         if (isDemo()) clearDemo(); // נתוני הדוגמה לא עולים לחשבון
         hideAuthScreen();
-        void syncAccount().then(linkWaKey);
+        void loadMeetStatus();
+        void syncAccount().then(() => { if (meetToOpen) openMeetSend(meetToOpen, true); return linkWaKey(); });
       } else if (lsGet(AUTH_SKIP_KEY) !== "1") {
         showAuthScreen();
       }
@@ -3011,6 +3124,7 @@ const App = (() => {
       if (!user || (syncState?.ok !== false && Date.now() - lastPull < 15e3)) return;
       lastPull = Date.now();
       void syncAccount();
+      refreshMeetStatus();
     });
   }
 
@@ -3196,6 +3310,7 @@ const App = (() => {
       <section class="settings-group settings-wide">
         <div class="settings-group-head"><span>${icon("whatsapp")}</span><div><h3>וואטסאפ</h3><p>שליחה אוטומטית, נוסח ההודעות ושליחה לכולם בלחיצה</p></div></div>
         ${waAutoSettingsHtml()}
+        ${isMeetOwner() ? meetSettingsHtml() : ""}
         <details class="settings-panel settings-fold">
         <summary class="setting-label">נוסח ההודעות</summary>
         <p class="setting-sub">מחיקת כל הטקסט מחזירה את הנוסח המקורי.</p>
@@ -3419,6 +3534,7 @@ const App = (() => {
         try {
           await enablePush();
           trySyncPush();
+          refreshMeetStatus();
           pushOk = true;
         } catch (error) {
           console.warn("Push subscribe failed", error);
@@ -3634,6 +3750,7 @@ const App = (() => {
     // הגעה מהתראת שיעור — פתיחת אותו שיעור (אם עדיין קיים)
     const lessonId = p.get("lesson");
     if (lessonId && lessons.some(l => l.id === lessonId)) openLessonForm(lessonId);
+    if (p.get("meet")) openMeetSend(p.get("meet"));
   }
 
   // הגעה מ-push של בוקר/תשלום: פותחים את מרכז התזכורות ומדגישים לרגע את הקבוצה או את כרטיס
@@ -3978,7 +4095,7 @@ const App = (() => {
   // ----- חשיפת פונקציות לממשק -----
   return {
     go, setHubOpen, fabAction, closeModal, renderStudents,
-    openStudentForm, openStudentProfile, saveStudentNotes, saveStudent, deleteStudent,
+    openStudentForm, openStudentProfile, saveStudentNotes, saveStudent, deleteStudent, noteMeetLink, setMeetAuto, sendMeetLink,
     openLessonForm, saveLesson, deleteLesson, deleteSeriesFuture, deleteStudentFuture, toggleDone,
     confirmLesson, confirmAndRemind, confirmAndRepeat, skipLesson,
     setLessonDate, togglePast, renderStudentPicker, pickStudent, quickAddStudent, toggleAdvanced,

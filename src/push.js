@@ -106,7 +106,7 @@ export async function enablePush() {
 
 // מזהה מכשיר קבוע — מפתח הרשומה בשרת (נשמר גם כשמנוי ה-push מתחלף)
 const CLIENT_ID_KEY = "mt_push_client";
-function clientId() {
+export function clientId() {
   let id = localStorage.getItem(CLIENT_ID_KEY);
   if (!id) {
     id = crypto.randomUUID();
@@ -156,7 +156,7 @@ export async function pushSubscribed() {
 }
 
 // המנוי הנוכחי אם קיים — נכשל בשקט; הסנכרון לשרת רץ גם בלי מנוי.
-async function currentSub() {
+export async function currentSub() {
   if (!pushSupported()) return null;
   try {
     const reg = await navigator.serviceWorker.ready;

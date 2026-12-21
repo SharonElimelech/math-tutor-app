@@ -1,4 +1,4 @@
-import { meetings, onlineLessons } from "../src/meet.js";
+import { MEET_PROBLEMS, meetings, onlineLessons } from "../src/meet.js";
 import { sendPush } from "./webpush.js";
 
 // שיעורי אונליין. המחשב של בעל החשבון (MEET_OWNER_UID) מושך כל דקה מה לפתוח ומה לשלוח מתוך היומן
@@ -73,16 +73,9 @@ export async function meetAccount(req, url, uid, env, kv, json, readBody) {
 }
 
 // ----- התראה לטלפון כשהקישור לא יצא -----
-const REASONS = {
-  no_phone: "אין מספר טלפון בכרטיס התלמיד.",
-  no_whatsapp: "המספר לא נמצא בוואטסאפ.",
-  signed_out: "וואטסאפ ווב לא מחובר במחשב.",
-  send_failed: "השליחה מהמחשב נכשלה.",
-  daily_cap: "המחשב עצר אחרי 40 הודעות היום."
-};
 function alertFor({ key, name, code, early }) {
-  const [title, body] = early ? [`הקישור אולי לא יישלח ל${name}`, `${REASONS[code] ?? "המחשב לא מוכן. אולי הוא כבוי, בלי אינטרנט, או שכרום סגור."} השיעור ב-${key.slice(-5)}.`]
-    : REASONS[code] ? [`הקישור לא נשלח ל${name}`, `${REASONS[code]} אפשר לשלוח ידנית.`]
+  const [title, body] = early ? [`הקישור אולי לא יישלח ל${name}`, `${MEET_PROBLEMS[code] ?? "המחשב לא מוכן. אולי הוא כבוי, בלי אינטרנט, או שכרום סגור."} השיעור ב-${key.slice(-5)}.`]
+    : MEET_PROBLEMS[code] ? [`הקישור לא נשלח ל${name}`, `${MEET_PROBLEMS[code]} אפשר לשלוח ידנית.`]
     : [`לא בטוח שהקישור נשלח ל${name}`, code === "unclear" ? "כדאי להסתכל בצ'אט לפני ששולחים שוב." : "המחשב לא דיווח על שליחה. כדאי להסתכל בצ'אט לפני ששולחים."];
   return { title, body, tag: `meet-${key}`, url: `./?view=home&meet=${encodeURIComponent(key)}` };
 }
@@ -98,7 +91,7 @@ export async function watchLessons(env, kv, now = Date.now()) {
     const code = results?.[key]?.code, was = before?.[key];
     if (was) alerted[key] = was;
     const last = code !== "sent" && (code === "unclear" || now >= start + 3 * MIN);
-    const first = now < start && (REASONS[code] || !code && now >= start - MIN && savedAt < now - 3 * MIN);
+    const first = now < start && (MEET_PROBLEMS[code] || !code && now >= start - MIN && savedAt < now - 3 * MIN);
     if (!(last ? was !== "last" : first && !was)) continue;
     const alert = alertFor({ key, name, code, early: !last });
     for (const phone of phones) {

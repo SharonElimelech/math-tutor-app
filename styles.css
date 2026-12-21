@@ -1591,6 +1591,13 @@ html[data-theme="dark"] .remind-btn-again { color: #2a0e13; }
 .push-status.ok { color: var(--green); }
 .push-status.warn { color: var(--muted); }
 .push-status.err { color: var(--red); }
+.meet-state { gap: 6px; }
+.meet-state .push-status, .meet-state .setting-sub { margin: 0; font-size: .82rem; }
+.meet-phone { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.message-preview {
+  margin: 0; padding: 12px; border-radius: var(--r-sm); background: var(--bg-soft);
+  color: var(--text); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere;
+}
 .push-diag { margin-top: 8px; font-size: .72rem; color: var(--faint); direction: rtl; }
 
 /* היומן בכיוון LTR כמו יומן גוגל — ראשון משמאל, ציר שעות משמאל */
@@ -2343,7 +2350,7 @@ select {
 .shortcut-help summary { cursor: pointer; }
 .shortcut-help ol { margin: 8px 0 0; padding-inline-start: 20px; line-height: 1.7; }
 .hub-send-all { margin-top: 10px; }
-.settings-fold { margin-top: 10px; }
+.settings-panel + .settings-panel { margin-top: 10px; }
 .settings-fold > summary { cursor: pointer; padding: 4px 0; }
 .settings-fold[open] > summary { margin-bottom: 8px; }
 

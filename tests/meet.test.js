@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cleanMeetLink, israelEpoch, meetText, meetings, onlineLessons } from "../src/meet.js";
+import { cleanMeetLink, israelEpoch, meetLines, meetText, meetings, onlineLessons } from "../src/meet.js";
 
 const link = "https://meet.google.com/abc-defg-hij", at = Date.parse;
 const dana = { id: "s1", name: "דנה כהן", parentName: "רונית לוי", phone: "0501111111", studentPhone: "0521111111", price: 120, notes: "", meetLink: link };
@@ -29,6 +29,17 @@ test("text for a student, a parent, a template, and a template without the link"
   assert.equal(meetText(l, { ...dana, studentPhone: "", parentName: "" }), `היי, הקישור לשיעור של דנה: ${link}`);
   assert.equal(meetText(l, dana, "שלום {שם}, {יום} ב-{שעה}"), `שלום דנה כהן, היום ב-16:00\n${link}`);
   assert.equal(meetText(l, dana, "{קישור} מחכה"), `${link} מחכה`);
+});
+
+test("the card says whether the PC is there, and what became of the last link", () => {
+  const now = new Date(2026, 11, 21, 16, 10).getTime(), ago = minutes => now - minutes * 60e3;
+  const lines = over => meetLines({ seen: ago(1), last: null, failed: null, ...over }, now), last = { name: "דנה", at: ago(10) };
+  assert.deepEqual(lines({ seen: null }), [["err", "המחשב עוד לא התחבר, ולכן קישורים לא יישלחו."]]);
+  assert.deepEqual(lines({ last }), [["ok", "✓ המחשב מחובר"], ["ok", "✓ הקישור האחרון נשלח לדנה ב-16:00"]]);
+  assert.deepEqual(lines({ seen: ago(50) }), [["warn", "המחשב התחבר לאחרונה ב-15:20. לפני שיעור הוא צריך להיות דולק או במצב שינה."]]);
+  assert.match(lines({ seen: ago(24 * 60) })[0][1], /^המחשב התחבר לאחרונה ב-20\.12 ב-16:10\. /);
+  assert.deepEqual(lines({ last, failed: { name: "נועה", code: "no_whatsapp", at: ago(8) } })[1], ["err", "הקישור לא נשלח לנועה ב-16:02. המספר לא נמצא בוואטסאפ."]);
+  assert.deepEqual(lines({ failed: { name: "נועה", code: "unclear", at: ago(8) } })[1], ["err", "לא בטוח שהקישור נשלח לנועה ב-16:02. כדאי להסתכל בצ'אט."]);
 });
 
 test("messages: online lessons that are not done, and nothing when switched off", () => {

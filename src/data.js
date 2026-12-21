@@ -1,6 +1,6 @@
 import { cleanMeetLink } from "./meet.js";
 
-export const APP_VERSION = "4.1.0";
+export const APP_VERSION = "4.2.0";
 export const DATA_VERSION = 3;
 
 export const DEFAULT_SETTINGS = Object.freeze({

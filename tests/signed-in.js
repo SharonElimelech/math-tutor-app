@@ -13,7 +13,7 @@ globalThis.fetch = async (url, init) => String(url).includes("securetoken@system
   ? Response.json({ keys: [jwk] }, { headers: { "Cache-Control": "max-age=3600" } })
   : realFetch(url, init);
 
-async function tokenFor(uid) {
+export async function tokenFor(uid) {
   const t = Math.floor(Date.now() / 1000);
   const body = `${b64u({ alg: "RS256", kid: "k1" })}.${b64u({ aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}`, sub: uid, iat: t, auth_time: t, exp: t + 3600 })}`;
   const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", google.privateKey, new TextEncoder().encode(body));

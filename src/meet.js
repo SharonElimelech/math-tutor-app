@@ -42,6 +42,31 @@ export function meetText(lesson, student, template = "") {
     : `${hi}, הקישור לשיעור של ${first(student.name)}: ${link}`;
 }
 
+// למה קישור לא יצא: אותן מילים בהתראה לטלפון ובכרטיס שבהגדרות
+export const MEET_PROBLEMS = {
+  no_phone: "אין מספר טלפון בכרטיס התלמיד.",
+  no_whatsapp: "המספר לא נמצא בוואטסאפ.",
+  signed_out: "וואטסאפ ווב לא מחובר במחשב.",
+  send_failed: "השליחה מהמחשב נכשלה.",
+  daily_cap: "המחשב עצר אחרי 40 הודעות היום."
+};
+
+// השורות בכרטיס "שיעורי אונליין", [צבע, טקסט]: האם המחשב מחובר, ומה עלה בגורל הקישור האחרון
+export function meetLines({ seen, last, failed }, now) {
+  const when = ms => {
+    const at = new Date(ms), time = `ב-${at.toTimeString().slice(0, 5)}`;
+    return at.toDateString() === new Date(now).toDateString() ? time : `ב-${at.getDate()}.${at.getMonth() + 1} ${time}`;
+  };
+  const lines = [!seen ? ["err", "המחשב עוד לא התחבר, ולכן קישורים לא יישלחו."]
+    : now - seen <= 5 * MIN ? ["ok", "✓ המחשב מחובר"]
+    : ["warn", `המחשב התחבר לאחרונה ${when(seen)}. לפני שיעור הוא צריך להיות דולק או במצב שינה.`]];
+  if (failed) lines.push(["err", MEET_PROBLEMS[failed.code]
+    ? `הקישור לא נשלח ל${failed.name} ${when(failed.at)}. ${MEET_PROBLEMS[failed.code]}`
+    : `לא בטוח שהקישור נשלח ל${failed.name} ${when(failed.at)}. כדאי להסתכל בצ'אט.`]);
+  else if (last) lines.push(["ok", `✓ הקישור האחרון נשלח ל${last.name} ${when(last.at)}`]);
+  return lines;
+}
+
 // השיעורים סביב הטווח לפי סדר. סינון לפי תאריך לפני חישוב השעות: ל-Worker חינמי יש 10ms לבקשה
 function timeline(data, from, to) {
   const day = ms => new Date(ms).toISOString().slice(0, 10), low = day(from - DAY), high = day(to + DAY);

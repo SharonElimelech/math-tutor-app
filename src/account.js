@@ -45,6 +45,8 @@ export const getAccountData = () => api("GET", "/me/data");
 export const putAccountData = (data, baseVersion) => api("PUT", "/me/data", { data, baseVersion });
 export const getAccountWaKey = () => api("GET", "/me/wa-key");
 export const putAccountWaKey = key => api("PUT", "/me/wa-key", { key });
+export const getMeet = () => api("GET", "/me/meet");
+export const putMeetDevice = device => api("PUT", "/me/meet/device", device);
 export const deleteAccountData = () => api("DELETE", "/me");
 
 // שגיאות Firebase → משפט בעברית. "" = המשתמש ביטל, לא מציגים כלום.
