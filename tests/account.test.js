@@ -3,35 +3,8 @@ import test from "node:test";
 
 import worker, { kvStore } from "../push-server/worker.js";
 import { memoryEnv } from "./d1-memory.js";
+import { PROJECT, client } from "./signed-in.js";
 
-const PROJECT = "tutor-test";
-const b64u = v => Buffer.from(JSON.stringify(v)).toString("base64url");
-const google = await crypto.subtle.generateKey(
-  { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
-const jwk = { ...await crypto.subtle.exportKey("jwk", google.publicKey), kid: "k1", alg: "RS256", use: "sig" };
-// השרת מושך את המפתחות הציבוריים של Google — בבדיקה הוא מקבל את המפתח שלנו
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (url, init) => String(url).includes("securetoken@system.gserviceaccount.com")
-  ? Response.json({ keys: [jwk] }, { headers: { "Cache-Control": "max-age=3600" } })
-  : realFetch(url, init);
-
-async function tokenFor(uid) {
-  const t = Math.floor(Date.now() / 1000);
-  const body = `${b64u({ alg: "RS256", kid: "k1" })}.${b64u({ aud: PROJECT, iss: `https://securetoken.google.com/${PROJECT}`, sub: uid, iat: t, auth_time: t, exp: t + 3600 })}`;
-  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", google.privateKey, new TextEncoder().encode(body));
-  return `${body}.${Buffer.from(sig).toString("base64url")}`;
-}
-
-function client(env, ip = "1.1.1.1") {
-  return async (uid, method, path, body) => {
-    const headers = { "Content-Type": "application/json", "CF-Connecting-IP": ip };
-    if (uid) headers.Authorization = `Bearer ${await tokenFor(uid)}`;
-    const res = await worker.fetch(new Request("https://w.test" + path, { method, headers, body: body && JSON.stringify(body) }), env);
-    const text = await res.text();
-    let json = null; try { json = JSON.parse(text); } catch { /* טקסט */ }
-    return { status: res.status, json, text };
-  };
-}
 const snapshot = name => ({ students: [{ id: "s1", name }], lessons: [], settings: {} });
 
 test("no valid login, no data; accounts off until Firebase is configured", async () => {

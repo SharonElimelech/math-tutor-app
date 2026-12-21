@@ -4,6 +4,7 @@
 // from its cached copy. (Email delivery via Resend was removed — push works.)
 
 import { verifyIdToken } from "./auth.js";
+import { forgetMeet, meetAccount, meetRoute } from "./meet.js";
 import { parseBackup } from "../src/data.js";
 
 const enc = new TextEncoder();
@@ -99,10 +100,11 @@ export default {
     if (req.method === "OPTIONS") return reply(null, 204);
     const url = new URL(req.url);
     const kv = kvStore(env);
-    const LIMITS = { "/sync": 30, "/wa": 30, "/wa/status": 60, "/backup": 20, "/me": 60 };
+    const LIMITS = { "/sync": 30, "/wa": 30, "/wa/status": 60, "/backup": 20, "/me": 60, "/meet/feed": 30, "/meet/report": 30 };
     const route = Object.keys(LIMITS).find(r => url.pathname === r || url.pathname.startsWith(r + "/") && r === "/me");
     if (route && await limited(env, req, route, LIMITS[route])) return reply("too many requests", 429);
     if (url.pathname === "/me" || url.pathname.startsWith("/me/")) return account(req, url, env, reply, kv);
+    if (url.pathname.startsWith("/meet/")) return meetRoute(req, url, env, kv, reply);
     if (req.method === "GET" && url.pathname === "/wa") {
       let key = url.searchParams.get("key") || "";
       if (!WA_KEY.test(key)) return reply("bad key", 400);
@@ -251,11 +253,12 @@ async function account(req, url, env, reply, kv) {
   if (url.pathname === "/me" && req.method === "DELETE") {
     const row = await env.DB.prepare("SELECT wa_key FROM account_keys WHERE uid = ?1").bind(uid).first();
     if (row) for (const p of ["wa:", "wasent:", "waseen:"]) await kv.delete(p + row.wa_key);
+    await forgetMeet(uid, env, kv);
     await env.DB.prepare("DELETE FROM account_keys WHERE uid = ?1").bind(uid).run();
     await env.DB.prepare("DELETE FROM user_data WHERE uid = ?1").bind(uid).run();
     return json({ deleted: true });
   }
-  return reply("not found", 404);
+  return await meetAccount(req, url, uid, env, kv, json, readBody) || reply("not found", 404);
 }
 
 async function deliverDue(env) {
