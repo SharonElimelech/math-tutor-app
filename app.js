@@ -2751,7 +2751,7 @@ const App = (() => {
   // הנתונים נשמרים גם במכשיר — האפליקציה עובדת בלי רשת ומסתנכרנת כשיש.
   const SYNC_KEY = "mt_sync";           // { uid, version, base } — הגרסה והתוכן של הסנכרון האחרון
   const AUTH_SKIP_KEY = "mt_auth_skip"; // בחרו "המשך בלי חשבון"
-  let user = null, syncTimer = null, syncBusy = false, applyingRemote = false, syncState = null, lastPull = 0;
+  let user = null, syncTimer = null, syncBusy = false, syncAgain = false, applyingRemote = false, syncState = null, lastPull = 0;
   const snap = () => ({ students: lastSavedState.students, lessons: lastSavedState.lessons, settings: lastSavedState.settings });
   const syncMeta = () => { const m = lsJson(SYNC_KEY); return m?.uid === user?.uid ? m : { version: 0, base: null }; };
   const setSyncMeta = (version, base) => lsSet(SYNC_KEY, JSON.stringify({ uid: user.uid, version, base }));
@@ -2759,7 +2759,14 @@ const App = (() => {
   function scheduleAccountSync(delay = 2000) {
     if (!user || applyingRemote) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => void syncAccount(), delay);
+    syncTimer = setTimeout(() => { syncTimer = null; void syncAccount(); }, delay);
+  }
+  // יוצאים מהאפליקציה עם שינוי שממתין: עולה עכשיו, כי באייפון הטיימר נעצר ברקע
+  function flushAccountSync() {
+    if (!syncTimer) return;
+    clearTimeout(syncTimer);
+    syncTimer = null;
+    void syncAccount();
   }
 
   // נתונים שהגיעו מהחשבון (אחרי מיזוג) — נשמרים במכשיר בלי להפעיל סנכרון נוסף
@@ -2773,7 +2780,8 @@ const App = (() => {
   }
 
   async function syncAccount() {
-    if (!user || syncBusy) return;
+    if (!user) return;
+    if (syncBusy) { syncAgain = true; return; }
     syncBusy = true;
     try {
       for (let round = 0; round < 3; round++) {
@@ -2802,6 +2810,8 @@ const App = (() => {
     } finally {
       syncBusy = false;
       if (activeViewName() === "settings") renderSettings();
+      // נשמר שינוי באמצע הסנכרון: סיבוב נוסף, שלא יחכה לשמירה הבאה
+      if (syncAgain) { syncAgain = false; void syncAccount(); }
     }
   }
 
@@ -2996,7 +3006,9 @@ const App = (() => {
       if (activeViewName() === "settings") renderSettings();
     }).catch(error => console.warn("Accounts unavailable", error)); // בלי רשת בפתיחה הראשונה — האפליקציה עובדת מקומית
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden || !user || Date.now() - lastPull < 15e3) return;
+      if (document.hidden) { flushAccountSync(); return; }
+      // סנכרון שנכשל (למשל האייפון הקפיא אותו באמצע) מנסים שוב מיד בחזרה, בלי לחכות 15 שניות
+      if (!user || (syncState?.ok !== false && Date.now() - lastPull < 15e3)) return;
       lastPull = Date.now();
       void syncAccount();
     });

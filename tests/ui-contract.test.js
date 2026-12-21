@@ -185,6 +185,13 @@ test("index.html and the service worker precache the same app.js version and the
   assert.ok(worker.includes("\"src/whatsapp.js\""), "service worker must precache src/whatsapp.js");
 });
 
+test("a change is uploaded when the app is left, and a change made during a sync is not dropped", () => {
+  const source = read("app.js");
+  assert.match(source, /if \(document\.hidden\) \{ flushAccountSync\(\); return; \}/);
+  assert.match(source, /if \(syncBusy\) \{ syncAgain = true; return; \}/);
+  assert.match(source, /syncState\?\.ok !== false && Date\.now\(\) - lastPull < 15e3/);
+});
+
 test("WhatsApp opens in the same browsing context on phones", () => {
   const source = read("app.js");
   // window.open(wa.me) פתח חלון דפדפן מעל האפליקציה המותקנת שנשאר לבן אחרי החזרה — במובייל מנווטים באותו הקשר

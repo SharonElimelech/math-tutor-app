@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { DEFAULT_SETTINGS } from "../src/data.js";
 import { mergeSnapshots, sameSnapshot } from "../src/sync.js";
 
 const s = (id, name) => ({ id, name });
@@ -42,6 +43,12 @@ test("first sync of a device that already has data: union, this device wins on t
   const m = mergeSnapshots(null, local, remote);
   assert.deepEqual(names(m), ["a:מקומי", "b:רק כאן", "c:רק שם"]);
   assert.equal(m.settings.theme, "dark");
+});
+
+test("first sign-in on a device with untouched settings keeps the account's settings", () => {
+  const remote = snap([s("a", "דנה")], { ...DEFAULT_SETTINGS, payInfo: "bit", waAuto: true, meetAuto: true });
+  assert.deepEqual(mergeSnapshots(null, snap([], { ...DEFAULT_SETTINGS }), remote).settings, remote.settings);
+  assert.equal(mergeSnapshots(null, snap([], { ...DEFAULT_SETTINGS, theme: "dark" }), remote).settings.theme, "dark");
 });
 
 test("sameSnapshot ignores key order and spots real changes", () => {

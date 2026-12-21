@@ -5,6 +5,8 @@
 // נוספה בצד אחד → נכנסת. נמחקה בצד אחד → נמחקת (לא "חוזרת לחיים" מהמכשיר השני).
 // שונתה במכשיר → גרסת המכשיר; אחרת → גרסת החשבון. הגדרות — אותו דבר לכל שדה.
 // ponytail: שינוי באותה רשומה בשני המכשירים — המכשיר שמסנכרן אחרון גובר (אין מיזוג בתוך רשומה).
+import { DEFAULT_SETTINGS } from "./data.js";
+
 const canon = v => (v && typeof v === "object" ? JSON.stringify(v, Object.keys(v).sort()) : JSON.stringify(v));
 const same = (a, b) => canon(a) === canon(b);
 
@@ -29,10 +31,12 @@ function mergeList(base, local, remote) {
 }
 
 export function mergeSnapshots(base, local, remote) {
-  const b = base || { students: [], lessons: [], settings: null };
+  const b = base || { students: [], lessons: [] };
+  // סנכרון ראשון במכשיר: הגדרה שלא נגעו בה כאן (עדיין ברירת המחדל) נלקחת מהחשבון ולא דורסת אותו
+  const was = b.settings || DEFAULT_SETTINGS;
   const settings = { ...remote.settings };
   for (const k of new Set([...Object.keys(local.settings || {}), ...Object.keys(remote.settings || {})])) {
-    if (!b.settings || !same(local.settings?.[k], b.settings[k])) settings[k] = local.settings?.[k];
+    if (!same(local.settings?.[k], was[k])) settings[k] = local.settings?.[k];
   }
   return {
     students: mergeList(b.students, local.students, remote.students),
