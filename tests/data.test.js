@@ -76,6 +76,16 @@ test("snapshot creation rejects malformed in-memory data", () => {
   assert.throws(() => createSnapshot([student], [{ ...lesson, date: "tomorrow" }], {}), /date is invalid/);
 });
 
+test("Meet fields are kept when valid and do not touch other tutors' data", () => {
+  const parse = (over, settings = {}) => parseBackup({ students: [{ ...student, ...over }], lessons: [], settings });
+  assert.equal(parse({ meetLink: "meet.google.com/abc-defg-hij" }).students[0].meetLink, "https://meet.google.com/abc-defg-hij");
+  assert.deepEqual(parse({ meetLink: "https://evil.example" }).students, [student]);
+  const off = parse({}, { meetAuto: "yes", meetMessage: " " }).settings;
+  assert.deepEqual(["meetAuto" in off, "meetMessage" in off], [false, false]);
+  const on = parse({}, { meetAuto: true, meetMessage: "היי {שם}" }).settings;
+  assert.deepEqual([on.meetAuto, on.meetMessage], [true, "היי {שם}"]);
+});
+
 test("zero-minute reminders remain zero", () => {
   assert.equal(reminderLeadMinutes(0), 0);
   assert.equal(reminderLeadMinutes("15"), 15);

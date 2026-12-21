@@ -1,3 +1,5 @@
+import { cleanMeetLink } from "./meet.js";
+
 export const APP_VERSION = "4.1.0";
 export const DATA_VERSION = 3;
 
@@ -78,6 +80,7 @@ export function normalizeSettings(input = {}) {
   const payReminderMode = ["afterLesson", "nextMorning", "off"].includes(source.payReminderMode)
     ? source.payReminderMode
     : DEFAULT_SETTINGS.payReminderMode;
+  const meetMessage = text(source.meetMessage, "meetMessage", 1000);
 
   return {
     teacherName: text(source.teacherName, "teacherName", 80),
@@ -96,12 +99,16 @@ export function normalizeSettings(input = {}) {
     autoWeekDay: [0, 1, 2, 3, 4, 5, 6].includes(Number(source.autoWeekDay ?? NaN)) ? Number(source.autoWeekDay) : DEFAULT_SETTINGS.autoWeekDay,
     autoWeekly: source.autoWeekly ? time(source.autoWeekly, "autoWeekly") : DEFAULT_SETTINGS.autoWeekly,
     morningReminderTime,
-    payReminderMode
+    payReminderMode,
+    // שיעורי אונליין: נשמר רק אצל מי שהפעיל, והנתונים של שאר המורים לא משתנים
+    ...(source.meetAuto === true && { meetAuto: true }),
+    ...(meetMessage && { meetMessage })
   };
 }
 
 function normalizeStudent(input, index) {
   if (!isRecord(input)) fail(`student ${index + 1} is invalid`);
+  const meetLink = cleanMeetLink(input.meetLink);
   return {
     id: id(input.id, `student ${index + 1} id`),
     name: text(input.name, `student ${index + 1} name`, 120, { required: true }),
@@ -109,7 +116,8 @@ function normalizeStudent(input, index) {
     phone: text(input.phone, `student ${index + 1} phone`, 32),
     studentPhone: text(input.studentPhone, `student ${index + 1} studentPhone`, 32),
     price: number(input.price, `student ${index + 1} price`, { max: 1000000 }),
-    notes: text(input.notes, `student ${index + 1} notes`, 2000)
+    notes: text(input.notes, `student ${index + 1} notes`, 2000),
+    ...(meetLink && { meetLink })
   };
 }
 
