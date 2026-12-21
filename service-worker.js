@@ -42,7 +42,7 @@ self.addEventListener("message", e => {
   if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
-// Push מהשרת: דחיפה ריקה שמעירה אותנו. פרטי התזכורת נשמרים במטמון mt-push-data על ידי
+// Push מהשרת. עם תוכן (שיעורי אונליין): מציגים אותו. ריק: דחיפה שמעירה אותנו, ופרטי התזכורת במטמון mt-push-data שממלאת
 // האפליקציה (src/push.js). כל פריט נושא חתימה; "shown/<חתימה>" במטמון = כבר הוצג (כאן או
 // בטיימר של האפליקציה) — ולא מציגים שוב. מסמנים לפני ההצגה כדי ששני ההקשרים לא יציגו יחד.
 const shownKey = sig => sig ? "shown/" + encodeURIComponent(sig) : null;
@@ -57,6 +57,9 @@ const notify = (item, extra = {}) => self.registration.showNotification(item.tit
 
 self.addEventListener("push", e => {
   e.waitUntil((async () => {
+    let sent = null;
+    try { sent = e.data?.json(); } catch { /* תוכן פגום: ממשיכים לתזכורת שבמטמון */ }
+    if (sent) return notify(sent);
     const now = Date.now();
     let cache, inWindow = null;
     try {

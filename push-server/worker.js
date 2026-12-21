@@ -2,14 +2,12 @@
 // Stores reminder items (time + text) per device. Cron sends an empty web push
 // "tickle" for each due reminder; the service worker then shows the notification
 // from its cached copy. (Email delivery via Resend was removed — push works.)
+// A second cron, every minute, tells the owner's phones when a lesson's link did not go out (meet.js).
 
 import { verifyIdToken } from "./auth.js";
-import { forgetMeet, meetAccount, meetRoute } from "./meet.js";
+import { forgetMeet, meetAccount, meetRoute, watchLessons } from "./meet.js";
+import { sendPush } from "./webpush.js";
 import { parseBackup } from "../src/data.js";
-
-const enc = new TextEncoder();
-const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
-  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 // אחסון מפתח-ערך מעל D1, באותו ממשק כמו KV ועם אותם מפתחות ("sub:", "wa:", "wasent:"...).
 // ל-KV החינמי יש 1,000 כתיבות ביום לכל המשתמשים יחד (~15 משתמשים); ל-D1 — 100,000.
@@ -50,23 +48,6 @@ const corsFor = req => {
     "Vary": "Origin"
   };
 };
-
-async function vapidAuth(endpoint, env) {
-  const key = await crypto.subtle.importKey(
-    "jwk", JSON.parse(env.VAPID_PRIVATE_JWK.replace(/^\uFEFF/, "")), // strip BOM: secret was stored with a UTF-8 BOM that broke JSON.parse
-    { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]
-  );
-  const head = b64u(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
-  const payload = b64u(enc.encode(JSON.stringify({
-    aud: new URL(endpoint).origin,
-    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-    sub: "mailto:aruitkh11@gmail.com"
-  })));
-  const sig = await crypto.subtle.sign(
-    { name: "ECDSA", hash: "SHA-256" }, key, enc.encode(`${head}.${payload}`)
-  );
-  return `vapid t=${head}.${payload}.${b64u(sig)}, k=${env.VAPID_PUBLIC_KEY}`;
-}
 
 // ----- שליחה אוטומטית בוואטסאפ (קיצור הדרך TutorAuto באייפון) -----
 // האפליקציה שולחת ב-/sync את כל ההודעות המתוכננות {id, after, until, phone, text} עם מפתח סודי
@@ -164,8 +145,9 @@ export default {
     return reply("ok");
   },
 
-  async scheduled(_evt, env, ctx) {
-    ctx.waitUntil(deliverDue(env));
+  // wrangler.toml: כל דקה — הקישורים לשיעורי האונליין; כל 5 דקות — התזכורות
+  async scheduled({ cron }, env, ctx) {
+    ctx.waitUntil(cron === "* * * * *" ? watchLessons(env, kvStore(env)) : deliverDue(env));
   }
 };
 
@@ -279,11 +261,8 @@ async function deliverDue(env) {
 
     if (rec.sub) {
       // One empty push wakes the SW; it shows every due reminder from its cache.
-      const res = await fetch(rec.sub.endpoint, {
-        method: "POST",
-        headers: { TTL: "3600", Urgency: "high", Authorization: await vapidAuth(rec.sub.endpoint, env) }
-      });
-      if (res.status === 404 || res.status === 410) {
+      const status = await sendPush(rec.sub, null, env);
+      if (status === 404 || status === 410) {
         await kv.put(name, JSON.stringify({ sub: null, items: rec.items.filter(i => i.t > now) }));
       }
     }

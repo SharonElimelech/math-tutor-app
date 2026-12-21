@@ -45,8 +45,9 @@ test("what the PC reports reaches the owner and nobody else", async () => {
   await kvStore(env).put("meet:results", JSON.stringify({ old: { name: "דן", code: "unclear", at: Date.now() - 49 * 3600e3 } }));
   await report("made-up"); assert.equal((await mine()).failed, null, "an unknown word is ignored, and two days later a failure is forgotten");
   await report("signed_out"); assert.deepEqual([(await mine()).last, (await mine()).failed.code, (await mine()).failed.name], [null, "signed_out", "דנה"]);
-  await report("sent"); await report("missed");
+  await report("sent"); await report("send_failed");
   assert.deepEqual([(await mine()).last.name, (await mine()).failed], ["דנה", null], "sent stays sent");
+  await report("ready", "l3:x"); assert.equal((await mine()).failed, null, "ready for the next lesson is not a failure");
   await report("unclear", "l2:x"); assert.deepEqual([(await mine()).last.name, (await mine()).failed.code], ["דנה", "unclear"]);
 
   await kvStore(env).put("meet:results", JSON.stringify({ a: { name: "דן", code: "unclear", at: Date.now() - 9000 }, b: { name: "דנה", code: "sent", at: Date.now() - 5000 } }));
