@@ -2901,7 +2901,8 @@ const App = (() => {
         const got = await getAccountData();
         if (got.status !== 200) throw new Error(`get ${got.status}`);
         const { data, version } = got.json;
-        if (data && version !== meta.version) {
+        // גם כשהגרסה לא השתנתה: אחרי עדכון האפליקציה, הבסיס כאן הוא עותק של הגרסה הישנה, בלי שדות שהשרת שמר
+        if (data) {
           const merged = mergeSnapshots(meta.base, snap(), data);
           if (!sameSnapshot(merged, snap())) applyRemote(merged);
         }

@@ -41,6 +41,26 @@ test("each user sees only their own data, and a stale device cannot overwrite a 
   assert.equal((await call("alice", "PUT", "/me/data", { baseVersion: -1, data: snapshot("x") })).status, 400);
 });
 
+test("a device still on a version from before the online lessons does not erase them", async () => {
+  const env = memoryEnv({ FIREBASE_PROJECT_ID: PROJECT }), call = client(env), link = "https://meet.google.com/abc-defg-hij";
+  const student = { id: "s1", name: "דנה" }, saved = async () => (await call("alice", "GET", "/me/data")).json;
+  const meet = async () => { const { data } = await saved(); return [data.students.map(s => s.meetLink), data.settings.meetAuto, data.settings.meetMessage]; };
+  const save = async (students, settings, sign) => (await call("alice", "PUT", "/me/data", { baseVersion: (await saved()).version, data: { students, lessons: [], settings }, ...sign })).status;
+  const NEW = { meet: true }, on = { meetAuto: true, meetMessage: "היי {שם} {קישור}" };
+
+  await save([{ ...student, meetLink: link }], on, NEW);
+  await save([{ ...student, name: "דנה כהן", price: 90 }, { id: "s2", name: "יוסי" }], { theme: "dark" });
+  assert.deepEqual(await meet(), [[link, undefined], true, "היי {שם} {קישור}"], "the old version uploads a copy without them");
+  const { students, settings } = (await saved()).data;
+  assert.deepEqual([students[0].name, students[0].price, settings.theme], ["דנה כהן", 90, "dark"], "and everything else it changed is saved");
+
+  await save(students.map(({ meetLink, ...rest }) => rest), {}, NEW);
+  assert.deepEqual(await meet(), [[undefined, undefined], undefined, undefined], "a version that knows them can remove them");
+  await save([student], {});
+  assert.deepEqual(await meet(), [[undefined], undefined, undefined], "and they do not come back");
+  assert.equal((await call("alice", "PUT", "/me/data", { baseVersion: 1, data: snapshot("ישן") })).status, 409, "a stale copy is still refused");
+});
+
 test("the WhatsApp key belongs to one account and follows it to new devices", async () => {
   const env = memoryEnv({ FIREBASE_PROJECT_ID: PROJECT }), call = client(env);
   assert.equal((await call("alice", "GET", "/me/wa-key")).json.key, null, "no key until a device sends one");

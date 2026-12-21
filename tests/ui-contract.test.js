@@ -193,6 +193,11 @@ test("a change is uploaded when the app is left, and a change made during a sync
   assert.match(source, /syncState\?\.ok !== false && Date\.now\(\) - lastPull < 15e3/);
 });
 
+test("a device that was just updated takes from the account what its old version did not know, and does not erase it", () => {
+  assert.match(read("app.js"), /if \(data\) \{\s+const merged = mergeSnapshots\(meta\.base, snap\(\), data\)/);
+  assert.match(read("src/account.js"), /"\/me\/data", \{ data, baseVersion, meet: true \}/);
+});
+
 test("the Meet field and card exist only for the owner, and signing out forgets that", () => {
   const source = read("app.js");
   assert.match(source, /\$\{isMeetOwner\(\) \? meetFieldHtml\(s\) : ""\}/);

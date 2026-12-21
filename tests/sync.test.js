@@ -30,6 +30,18 @@ test("an edit wins over an untouched copy; the same record edited on both — th
   assert.deepEqual(names(both), ["a:מקומי"]);
 });
 
+test("a student changed on two devices keeps both changes; a lesson moved on both keeps one real time", () => {
+  const base = snap([{ id: "a", name: "דנה", price: 100, notes: "x" }]);
+  const local = snap([{ id: "a", name: "דנה", price: 120, notes: "x" }]);
+  const remote = snap([{ id: "a", name: "דנה כהן", price: 100, notes: "x", meetLink: "קישור" }]);
+  assert.deepEqual(mergeSnapshots(base, local, remote).students, [{ id: "a", name: "דנה כהן", price: 120, notes: "x", meetLink: "קישור" }]);
+  assert.equal(mergeSnapshots(remote, base, remote).students[0].meetLink, undefined, "a field that was removed here is removed");
+  assert.deepEqual(mergeSnapshots(null, local, remote).students, [{ ...local.students[0], meetLink: "קישור" }], "first sign-in: what this device never had comes from the account");
+
+  const lesson = (date, time) => ({ ...snap([]), lessons: [{ id: "l", studentId: "a", date, time }] });
+  assert.deepEqual(mergeSnapshots(lesson("2026-12-21", "16:00"), lesson("2026-12-23", "16:00"), lesson("2026-12-22", "17:00")).lessons, lesson("2026-12-23", "16:00").lessons);
+});
+
 test("settings merge per field", () => {
   const base = snap([], { theme: "auto", currency: "₪", payInfo: "" });
   const local = snap([], { theme: "dark", currency: "₪", payInfo: "" });

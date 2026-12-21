@@ -5,7 +5,7 @@
 // A second cron, every minute, tells the owner's phones when a lesson's link did not go out (meet.js).
 
 import { verifyIdToken } from "./auth.js";
-import { forgetMeet, meetAccount, meetRoute, watchLessons } from "./meet.js";
+import { forgetMeet, keepMeet, meetAccount, meetRoute, watchLessons } from "./meet.js";
 import { sendPush } from "./webpush.js";
 import { parseBackup } from "../src/data.js";
 
@@ -205,8 +205,12 @@ async function account(req, url, env, reply, kv) {
     const body = await readBody();
     const base = Number(body?.baseVersion);
     if (!Number.isInteger(base) || base < 0) return reply("bad version", 400);
-    let text;
-    try { text = JSON.stringify(parseBackup(body.data)); } catch { return reply("bad data", 400); }
+    let data;
+    try { data = parseBackup(body.data); } catch { return reply("bad data", 400); }
+    // גרסה מלפני שיעורי האונליין לא שולחת meet: היא מעלה עותק בלי השדות שלהם, והם נשארים כמו שהם בחשבון
+    const before = body.meet === true ? null : await current();
+    if (before?.version === base && before.data.includes('"meet')) data = keepMeet(data, JSON.parse(before.data));
+    const text = JSON.stringify(data);
     if (text.length > DATA_MAX) return reply("too large", 413);
     const now = Date.now();
     const r = base === 0

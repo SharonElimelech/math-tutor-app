@@ -42,7 +42,8 @@ async function api(method, path, body) {
   return { status: res.status, json };
 }
 export const getAccountData = () => api("GET", "/me/data");
-export const putAccountData = (data, baseVersion) => api("PUT", "/me/data", { data, baseVersion });
+// meet: הגרסה הזאת מכירה את השדות של שיעורי האונליין. בלי הסימן השרת לא נותן למחוק אותם (גרסה ישנה מעלה עותק בלעדיהם)
+export const putAccountData = (data, baseVersion) => api("PUT", "/me/data", { data, baseVersion, meet: true });
 export const getAccountWaKey = () => api("GET", "/me/wa-key");
 export const putAccountWaKey = key => api("PUT", "/me/wa-key", { key });
 export const getMeet = () => api("GET", "/me/meet");

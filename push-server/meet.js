@@ -24,6 +24,12 @@ async function calendar(env) {
   return { data: row ? JSON.parse(row.data) : { students: [], lessons: [] }, savedAt: row?.updated_at ?? 0 };
 }
 
+// נתונים שהגיעו בלי השדות של שיעורי האונליין, עם מה ששמור בהם בחשבון
+export function keepMeet(data, { students, settings: { meetAuto, meetMessage } }) {
+  const links = new Map(students.map(s => [s.id, s.meetLink]));
+  return { ...data, students: data.students.map(s => ({ ...s, meetLink: links.get(s.id) })), settings: { ...data.settings, meetAuto, meetMessage } };
+}
+
 // /meet/feed, /meet/report — המחשב, עם המפתח שלו
 export async function meetRoute(req, url, env, kv, reply) {
   if (!await isPc(req, env)) return reply("unauthorized", 401);
