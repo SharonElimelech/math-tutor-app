@@ -1,11 +1,11 @@
 // Service Worker – מאפשר עבודה גם בלי אינטרנט (offline) והתקנה כאפליקציה
-const CACHE = "morti-v4.10.0";
+const CACHE = "morti-v4.10.1";
 // נתוני ה-push של האפליקציה (רשימת תזכורות + סימוני "הוצג") — חיים מעבר לעדכוני גרסה
 const PUSH_DATA = "mt-push-data";
 const ASSETS = [
   "index.html",
   "styles.css?v=83",
-  "app.js?v=112",
+  "app.js?v=113",
   "src/data.js",
   "src/meet.js",
   "src/push.js",

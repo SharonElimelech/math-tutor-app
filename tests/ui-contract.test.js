@@ -205,6 +205,9 @@ test("the Meet field and card exist only for the owner, and signing out forgets 
   assert.match(source, /for \(const k of \[SYNC_KEY, [^\]]*MEET_OWNER_KEY[^\]]*\]\)/);
   assert.match(source, /p\.get\("meet"\)/);
   assert.match(source, /\["f-meet", "err-meet", /);
+  // כרטיס שהיה פתוח כשהקישור הגיע מהשרת לא מוחק אותו בשמירה, ומכשיר שלא שמע מי בעל החשבון שואל שוב
+  assert.match(source, /meetField\.value !== meetField\.defaultValue && \{ meetLink \}/);
+  assert.match(source, /refreshMeetStatus = \(\) => \{ if \(lsGet\(MEET_OWNER_KEY\) !== ""\)/);
   // טלפון שהתנתק לא ממשיך לקבל התראות עם שמות של תלמידים
   assert.match(source, /sub: null \}\)[\s\S]{0,80}await signOutUser\(\)/);
   assert.match(read("service-worker.js"), /"src\/meet\.js"/);

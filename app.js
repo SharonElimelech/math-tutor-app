@@ -377,7 +377,7 @@ const App = (() => {
     return `<label for="f-meet">קישור Meet</label>
           <input id="f-meet" type="url" inputmode="url" dir="ltr" autocomplete="off" value="${escapeHtml(s.meetLink || "")}" placeholder="https://meet.google.com/abc-defg-hij" aria-describedby="err-meet hint-meet note-meet" oninput="App.noteMeetLink('${s.id || ""}')">
           <div id="err-meet" class="field-error" role="alert" hidden>צריך קישור מהצורה <span dir="ltr">https://meet.google.com/abc-defg-hij</span></div>
-          <p id="hint-meet" class="field-hint">תלמיד עם קישור מקבל אותו בוואטסאפ בשעת השיעור, והפגישה נפתחת במחשב.</p>
+          <p id="hint-meet" class="field-hint">${!s.id && settings.meetAuto ? "לתלמיד חדש עם טלפון מתווסף קישור לבד תוך דקה, והוא מקבל אותו בוואטסאפ בשעת השיעור." : "תלמיד עם קישור מקבל אותו בוואטסאפ בשעת השיעור, והפגישה נפתחת במחשב."}</p>
           <p id="note-meet" class="field-hint" role="status" hidden></p>`;
   }
   // אותו קישור אצל שני תלמידים הוא לא שגיאה (אחים שלומדים יחד), אבל כדאי לדעת
@@ -625,7 +625,7 @@ const App = (() => {
     const phone = document.getElementById("f-phone").value.trim();
     const studentPhone = document.getElementById("f-student-phone").value.trim();
     const badPhone = p => p && p.replace(/[^0-9]/g, "").length < 6;
-    // השדה לא מוצג = הקישור השמור לא משתנה
+    // השדה לא מוצג, או שלא נגעו בו = הקישור השמור לא משתנה. לתלמיד חדש הוא מגיע מהשרת, אולי בזמן שהכרטיס פתוח
     const meetField = document.getElementById("f-meet"), meetLink = cleanMeetLink(meetField?.value);
     // שגיאה ליד השדה עצמו + פוקוס לשדה הראשון שצריך תיקון
     const checks = [
@@ -652,7 +652,7 @@ const App = (() => {
       phone,
       studentPhone,
       price: Math.max(0, parseFloat(document.getElementById("f-price").value) || 0),
-      ...(meetField && { meetLink })
+      ...(meetField && meetField.value !== meetField.defaultValue && { meetLink })
     };
     // שינויי שעות מהכרטיס "שיעורים קבועים" נשמרים באותה לחיצה — אין כפתור שמירה שני
     const slots = id ? await commitSlotChanges(name) : { count: 0 };
@@ -2583,7 +2583,8 @@ const App = (() => {
     } catch (error) { console.warn("Meet status failed", error); }
     if (activeViewName() === "settings") renderSettings();
   }
-  const refreshMeetStatus = () => { if (isMeetOwner()) void loadMeetStatus(); };
+  // "" = השרת אמר שזה לא בעל החשבון. בלי רישום (לא היה חיבור בפתיחה הראשונה) שואלים שוב
+  const refreshMeetStatus = () => { if (lsGet(MEET_OWNER_KEY) !== "") void loadMeetStatus(); };
 
   async function setMeetAuto(on) {
     settings.meetAuto = on;
