@@ -32,7 +32,7 @@ import {
   getAccountData, putAccountData, getAccountWaKey, putAccountWaKey, getMeet, putMeetDevice, deleteAccountData, authErrorText
 } from "./src/account.js";
 import { whatsappLinks, normalizePhone, fillTemplate, shortcutRunUrl } from "./src/whatsapp.js";
-import { cleanMeetLink, meetLines, meetText } from "./src/meet.js";
+import { cleanMeetLink, meetLines, meetText, planChange } from "./src/meet.js";
 
 /* =========================================================
    "המורה שלי" – אפליקציה לניהול שיעורים פרטיים
@@ -2851,20 +2851,38 @@ const App = (() => {
   }
 
   // ========== חשבון וסנכרון בין מכשירים ==========
-  // מחובר: כל שמירה עולה לחשבון כמה שניות אחריה, ובכל פתיחה/חזרה לאפליקציה נמשכים שינויים ממכשירים
-  // אחרים. מיזוג שלושה כיוונים מול מה שסונכרן לאחרונה (src/sync.js): מחיקה לא חוזרת, הוספה לא נעלמת.
+  // מחובר: כל שמירה עולה לחשבון מיד, ובכל פתיחה/חזרה לאפליקציה נמשכים שינויים ממכשירים אחרים.
+  // מיזוג שלושה כיוונים מול מה שסונכרן לאחרונה (src/sync.js): מחיקה לא חוזרת, הוספה לא נעלמת.
   // הנתונים נשמרים גם במכשיר — האפליקציה עובדת בלי רשת ומסתנכרנת כשיש.
   const SYNC_KEY = "mt_sync";           // { uid, version, base } — הגרסה והתוכן של הסנכרון האחרון
   const AUTH_SKIP_KEY = "mt_auth_skip"; // בחרו "המשך בלי חשבון"
   let user = null, syncTimer = null, syncRun = null, syncAgain = false, applyingRemote = false, syncState = null, lastPull = 0;
+  let lastSync = 0, retryIn = 0, warnedStart = 0; // warnedStart = שעת השיעור שהזהרנו שהביטול שלו עוד לא נשמר
   const snap = () => ({ students: lastSavedState.students, lessons: lastSavedState.lessons, settings: lastSavedState.settings });
   const syncMeta = () => { const m = lsJson(SYNC_KEY); return m?.uid === user?.uid ? m : { version: 0, base: null }; };
   const setSyncMeta = (version, base) => lsSet(SYNC_KEY, JSON.stringify({ uid: user.uid, version, base }));
 
-  function scheduleAccountSync(delay = 2000) {
+  // המחשב שולח קישורים לפי החשבון, ולכן ביטול או הזזה של שיעור אונליין עולים מיד.
+  // שינויים אחרים עולים מיד אם לא היה סנכרון ב-2 השניות האחרונות, וצפופים מתאחדים
+  const unsavedPlan = () => user && planChange(syncMeta().base, snap(), Date.now());
+  function scheduleAccountSync(delay) {
     if (!user || applyingRemote) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => { syncTimer = null; void syncAccount(); }, delay);
+    syncTimer = setTimeout(() => { syncTimer = null; void syncAccount(); }, delay ?? (unsavedPlan() ? 0 : lastSync + 2000 - Date.now()));
+    setTimeout(warnUnsaved, 5000); // גם קליטה שנתקעה בלי להיכשל
+  }
+  // עד שהחשבון עודכן הקישור עלול להישלח, ואחרי זה אומרים שלא
+  function warnUnsaved() {
+    const change = unsavedPlan();
+    if (!change || change.start === warnedStart) return;
+    warnedStart = change.start;
+    toast("השינוי עוד לא נשמר בחשבון, והקישור עלול להישלח. כדאי להשאיר את האפליקציה פתוחה עד שיופיע אישור.", "err", null, 10_000);
+  }
+  function confirmSaved(change) {
+    const late = warnedStart && Date.now() >= warnedStart;
+    warnedStart = 0;
+    if (late) toast("השינוי נשמר רק אחרי שעת השיעור. כדאי לבדוק בצ'אט אם הקישור נשלח.", "err", null, 10_000);
+    else if (change) toast(change.cancelled ? "הביטול נשמר, והקישור לא יישלח." : "השינוי נשמר, והקישור יישלח לפיו.", "ok");
   }
   // יוצאים מהאפליקציה עם שינוי שממתין: עולה עכשיו, כי באייפון הטיימר נעצר ברקע
   function flushAccountSync() {
@@ -2896,12 +2914,15 @@ const App = (() => {
   }
 
   async function syncOnce() {
+    lastSync = Date.now();
     try {
-      for (let round = 0; round < 3; round++) {
+      let change; // מה שהמכשיר הזה שינה בתוכנית של המחשב, לפני שנכנסים שינויים ממכשירים אחרים
+      for (let round = 0; ; round++) {
         const meta = syncMeta();
         const got = await getAccountData();
         if (got.status !== 200) throw new Error(`get ${got.status}`);
         const { data, version } = got.json;
+        if (!round) change = planChange(meta.base, snap(), Date.now());
         // גם כשהגרסה לא השתנתה: אחרי עדכון האפליקציה, הבסיס כאן הוא עותק של הגרסה הישנה, בלי שדות שהשרת שמר
         if (data) {
           const merged = mergeSnapshots(meta.base, snap(), data);
@@ -2914,13 +2935,19 @@ const App = (() => {
         }
         const put = await putAccountData(local, version);
         if (put.status === 200) { setSyncMeta(put.json.version, local); break; }
-        if (put.status !== 409) throw new Error(`put ${put.status}`);
         // 409: מכשיר אחר שמר בדיוק עכשיו — סיבוב נוסף ממזג מול הגרסה שלו
+        if (put.status !== 409 || round === 2) throw new Error(`put ${put.status}`);
       }
       syncState = { ok: true, at: Date.now() };
+      retryIn = 0;
+      confirmSaved(change);
+      if (lastPushSync()?.state === "fail") void trySyncPush(); // התזכורות נפלו באותו ניתוק
     } catch (error) {
       console.warn("Account sync failed", error);
       syncState = { ok: false, at: Date.now() };
+      warnUnsaved();
+      retryIn = Math.min(60e3, retryIn * 2 || 3000);
+      scheduleAccountSync(retryIn);
     } finally {
       if (activeViewName() === "settings") renderSettings();
     }
@@ -3093,7 +3120,7 @@ const App = (() => {
     const when = syncState && new Date(syncState.at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
     const status = !syncState ? `<p class="push-status warn">מסנכרן…</p>`
       : syncState.ok ? `<p class="push-status ok">✓ מסונכרן עם החשבון · ${when}</p>`
-      : `<p class="push-status err">הסנכרון נכשל — אין חיבור? ננסה שוב בשמירה הבאה.</p>`;
+      : `<p class="push-status err">הסנכרון נכשל — אין חיבור? האפליקציה תנסה שוב לבד.</p>`;
     return `<section class="settings-group">${head}
       <div class="settings-panel">
         <div class="setting-row"><div><div class="setting-label">מחובר בתור</div><div class="setting-sub" dir="ltr">${escapeHtml(user.email || "")}</div></div></div>
@@ -3120,6 +3147,7 @@ const App = (() => {
       }
       if (activeViewName() === "settings") renderSettings();
     }).catch(error => console.warn("Accounts unavailable", error)); // בלי רשת בפתיחה הראשונה — האפליקציה עובדת מקומית
+    addEventListener("online", () => { if (syncState?.ok === false) void syncAccount(); });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) { flushAccountSync(); return; }
       // סנכרון שנכשל (למשל האייפון הקפיא אותו באמצע) מנסים שוב מיד בחזרה, בלי לחכות 15 שניות

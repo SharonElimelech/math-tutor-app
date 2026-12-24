@@ -97,6 +97,18 @@ export function onlineLessons(data, from, to) {
   return out;
 }
 
+// שינוי במה שהמחשב כבר מחזיק ברשימה לשליחה, יומיים קדימה. null = מה שתוכנן לא השתנה, או שהמתג כובה (הוא מאשר בעצמו).
+// cancelled = רק ירדו הודעות, ולא עברו לשעה או ליום אחר. start = השעה הראשונה שהשתנתה: אחריה כבר אי אפשר להבטיח שהקישור לא נשלח
+export function planChange(before, after, now) {
+  if (!before || after.settings?.meetAuto !== true) return null;
+  const plan = (data, days = 2) => onlineLessons(data, now, now + days * DAY), text = x => JSON.stringify(x), id = x => x.key.slice(0, -17);
+  const was = plan(before), is = plan(after), had = new Set(was.map(text)), kept = new Set(is.map(text));
+  const gone = was.filter(x => !kept.has(text(x)));
+  if (!gone.length) return null;
+  const later = new Set(plan(after, 400).map(id));
+  return { cancelled: is.every(x => had.has(text(x))) && !gone.some(x => later.has(id(x))), start: gone[0].start };
+}
+
 // הפגישות: אחת לכל רצף שיעורים באותו קישור. quiet = שיעור אחר עדיין מתקיים כשהיא נפתחת
 export function meetings(data, from, to) {
   if (data.settings?.meetAuto !== true) return [];

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cleanMeetLink, israelEpoch, meetLines, meetText, meetings, onlineLessons } from "../src/meet.js";
+import { cleanMeetLink, israelEpoch, meetLines, meetText, meetings, onlineLessons, planChange } from "../src/meet.js";
 
 const link = "https://meet.google.com/abc-defg-hij", at = Date.parse;
 const dana = { id: "s1", name: "דנה כהן", parentName: "רונית לוי", phone: "0501111111", studentPhone: "0521111111", price: 120, notes: "", meetLink: link };
@@ -78,6 +78,28 @@ test("a meeting that opens during another lesson is quiet, also when that lesson
   assert.equal(meetings(d, ...day)[0].quiet, false, "that lesson is over");
   d.lessons[0] = lesson("x", "17:00", { studentId: "s2" });
   assert.equal(meetings(d, ...day)[0].quiet, false, "that lesson comes later");
+});
+
+test("a change in what the PC is about to send: cancelled, or different", () => {
+  const now = at("2026-12-21T08:00:00Z"), start = at("2026-12-21T14:00:00Z"), before = data([dana], [lesson("a", "16:00"), lesson("b", "19:00")]);
+  const after = (lessons, student = dana, settings = {}) => planChange(before, { ...data([student], lessons), settings: { meetAuto: true, ...settings } }, now);
+  const [a, b] = before.lessons;
+  assert.equal(after([a, b]), null, "nothing changed");
+  assert.equal(after([{ ...a, paid: true, topic: "שברים" }, b, lesson("c", "21:00")]), null, "payment, a topic and a new lesson leave what was planned as it was");
+  assert.deepEqual(after([b]), { cancelled: true, start }, "deleted");
+  assert.deepEqual(after([{ ...a, done: true }, b]), { cancelled: true, start }, "marked as done");
+  assert.deepEqual(after([a, b], { ...dana, meetLink: "" }), { cancelled: true, start }, "the link was deleted in the card");
+  assert.deepEqual(after([{ ...a, time: "17:00" }, b]), { cancelled: false, start }, "moved: the old time counts");
+  assert.deepEqual(after([{ ...a, date: "2026-12-28" }, b]), { cancelled: false, start }, "moved to next week");
+  assert.deepEqual(after([{ ...a, date: "2026-12-14" }, b]), { cancelled: true, start }, "moved to the past, where nothing is sent");
+  const pair = data([dana], [a, lesson("c", "17:00"), b]);
+  assert.deepEqual(planChange(pair, data([dana], pair.lessons.slice(1)), now), { cancelled: false, start }, "the next lesson right after it now gets the link");
+  assert.deepEqual(after([a, b], { ...dana, studentPhone: "0529999999" }), { cancelled: false, start }, "another phone");
+  assert.equal(after([a, b], dana, { meetAuto: false }), null, "the switch says it by itself");
+  assert.equal(planChange(before, data([dana], [b]), start + 1), null, "after its time nobody can promise anything");
+  assert.equal(planChange(before, data([dana], [a, b]), now - 3 * 864e5), null);
+  assert.equal(planChange(before, data([dana], []), now - 3 * 864e5), null, "the PC does not have lessons that are more than two days ahead");
+  assert.equal(planChange(null, before, now), null, "a device that was never synced");
 });
 
 test("the lists cover exactly the asked time, also around midnight in Israel", () => {

@@ -193,6 +193,16 @@ test("a change is uploaded when the app is left, and a change made during a sync
   assert.match(source, /syncState\?\.ok !== false && Date\.now\(\) - lastPull < 15e3/);
 });
 
+test("a cancelled lesson reaches the account at once, and a lost connection is tried again and told", () => {
+  const source = read("app.js");
+  assert.match(source, /delay \?\? \(unsavedPlan\(\) \? 0 : lastSync \+ 2000 - Date\.now\(\)\)/);
+  assert.match(source, /syncState = \{ ok: false, at: Date\.now\(\) \};\s+warnUnsaved\(\);[\s\S]{0,80}scheduleAccountSync\(retryIn\)/);
+  assert.match(source, /addEventListener\("online", \(\) => \{ if \(syncState\?\.ok === false\) void syncAccount\(\); \}\)/);
+  // אחרי שלוש התנגשויות השינוי לא בחשבון, ואסור לאשר אותו
+  assert.match(source, /if \(put\.status !== 409 \|\| round === 2\) throw/);
+  assert.match(read("src/account.js"), /signal: AbortSignal\.timeout/);
+});
+
 test("a device that was just updated takes from the account what its old version did not know, and does not erase it", () => {
   assert.match(read("app.js"), /if \(data\) \{\s+const merged = mergeSnapshots\(meta\.base, snap\(\), data\)/);
   assert.match(read("src/account.js"), /"\/me\/data", \{ data, baseVersion, meet: true \}/);

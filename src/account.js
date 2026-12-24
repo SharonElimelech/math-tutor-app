@@ -35,7 +35,8 @@ async function api(method, path, body) {
   const res = await fetch(PUSH_SERVER + path, {
     method,
     headers: { Authorization: `Bearer ${await user.getIdToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout?.(30_000) // קליטה שנתקעה נחשבת ככישלון, כדי שאפשר יהיה לנסות שוב
   });
   let json = null;
   try { json = await res.json(); } catch { /* תשובת טקסט */ }
