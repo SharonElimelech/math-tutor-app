@@ -2,10 +2,11 @@
 // Stores reminder items (time + text) per device. Cron sends an empty web push
 // "tickle" for each due reminder; the service worker then shows the notification
 // from its cached copy. (Email delivery via Resend was removed — push works.)
-// A second cron, every minute, tells the owner's phones when a lesson's link did not go out (meet.js).
+// A second cron, every minute, tells the owner's phones when a lesson's link did not go out, and gives
+// a new student a Meet link (meet.js).
 
 import { verifyIdToken } from "./auth.js";
-import { forgetMeet, keepMeet, meetAccount, meetRoute, watchLessons } from "./meet.js";
+import { forgetMeet, keepMeet, linkNewStudents, meetAccount, meetRoute, watchLessons } from "./meet.js";
 import { sendPush } from "./webpush.js";
 import { parseBackup } from "../src/data.js";
 
@@ -81,7 +82,7 @@ export default {
     if (req.method === "OPTIONS") return reply(null, 204);
     const url = new URL(req.url);
     const kv = kvStore(env);
-    const LIMITS = { "/sync": 30, "/wa": 30, "/wa/status": 60, "/backup": 20, "/me": 60, "/meet/feed": 30, "/meet/report": 30 };
+    const LIMITS = { "/sync": 30, "/wa": 30, "/wa/status": 60, "/backup": 20, "/me": 60, "/meet/feed": 30, "/meet/report": 30, "/meet/ready": 30 };
     const route = Object.keys(LIMITS).find(r => url.pathname === r || url.pathname.startsWith(r + "/") && r === "/me");
     if (route && await limited(env, req, route, LIMITS[route])) return reply("too many requests", 429);
     if (url.pathname === "/me" || url.pathname.startsWith("/me/")) return account(req, url, env, reply, kv);
@@ -147,7 +148,8 @@ export default {
 
   // wrangler.toml: כל דקה — הקישורים לשיעורי האונליין; כל 5 דקות — התזכורות
   async scheduled({ cron }, env, ctx) {
-    ctx.waitUntil(cron === "* * * * *" ? watchLessons(env, kvStore(env)) : deliverDue(env));
+    const jobs = cron === "* * * * *" ? [watchLessons, linkNewStudents] : [deliverDue];
+    for (const job of jobs) ctx.waitUntil(job(env, kvStore(env))); // כל אחת לבד: תקלה באחת לא עוצרת את השנייה
   }
 };
 
